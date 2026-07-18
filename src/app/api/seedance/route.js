@@ -12,10 +12,26 @@ export async function POST(req) {
     }
 
     const body = await req.json();
-    const { mode, prompt, aspect_ratio, resolution, duration, model, seed, camera_fixed, generate_audio, images_list, video_files, audio_files } = body;
+    const {
+      mode,
+      prompt,
+      aspect_ratio,
+      resolution,
+      duration,
+      model,
+      seed,
+      camera_fixed,
+      generate_audio,
+      images_list,
+      video_files,
+      audio_files,
+    } = body;
 
     if (!prompt) {
-      return NextResponse.json({ error: "Prompt is required" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Prompt is required" },
+        { status: 400 },
+      );
     }
 
     const result = await AIService.generate(session.user.id, {
@@ -35,16 +51,29 @@ export async function POST(req) {
 
     return NextResponse.json({
       ...result,
-      metadata: { prompt, mode, aspect_ratio, resolution }
+      metadata: { prompt, mode, aspect_ratio, resolution },
     });
   } catch (error) {
     if (error.message === "Insufficient credits") {
-      return NextResponse.json({ error: "Insufficient credits" }, { status: 403 });
+      return NextResponse.json(
+        { error: "Insufficient credits" },
+        { status: 403 },
+      );
     }
-    if (error.message === "1080p requires a standard or premium credit tier") {
+    if (error.message.includes("requires a standard or premium credit tier")) {
       return NextResponse.json({ error: error.message }, { status: 403 });
     }
+    if (
+      error.message === "Unsupported resolution" ||
+      error.message === "Unsupported Seedance model" ||
+      error.message.includes("is not supported by")
+    ) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("[AI_SEEDANCE]", error);
-    return NextResponse.json({ error: error.message || "Internal Error" }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || "Internal Error" },
+      { status: 500 },
+    );
   }
 }

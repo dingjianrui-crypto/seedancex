@@ -11,7 +11,10 @@ const config = {
     },
     secret: process.env.NEXTAUTH_SECRET,
     url: process.env.NEXTAUTH_URL || "http://localhost:3000",
-    webhook_url: process.env.WEBHOOK_URL || process.env.NEXTAUTH_URL || "http://localhost:3000",
+    webhook_url:
+      process.env.WEBHOOK_URL ||
+      process.env.NEXTAUTH_URL ||
+      "http://localhost:3000",
   },
   stripe: {
     publishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY,
@@ -22,19 +25,24 @@ const config = {
         amount: 50, // 50 credits
         price: 500, // $5.00
         currency: "usd",
-      }
-    }
+      },
+    },
   },
   ai: {
     seedance: {
       apiKey: process.env.ARK_API_KEY || process.env.SEEDANCE_V2_API_KEY,
       endpoint: process.env.SEEDANCE_ENDPOINT,
       models: {
-        "seedance-2.0": process.env.SEEDANCE_MODEL || "dreamina-seedance-2-0-260128",
+        "seedance-2.0":
+          process.env.SEEDANCE_2_0_MODEL || "doubao-seedance-2-0-260128",
         "seedance-2.0-fast":
-          process.env.SEEDANCE_FAST_MODEL || "dreamina-seedance-2-0-fast-260128",
+          process.env.SEEDANCE_2_0_FAST_MODEL ||
+          "doubao-seedance-2-0-fast-260128",
+        "seedance-2.0-mini":
+          process.env.SEEDANCE_2_0_MINI_MODEL ||
+          "doubao-seedance-2-0-mini-260615",
       },
-    }
+    },
   },
   storage: {
     vercelBlobReadWriteToken: process.env.BLOB_READ_WRITE_TOKEN,
@@ -45,8 +53,7 @@ const config = {
     groupId: process.env.VOLCENGINE_ASSET_GROUP_ID,
     projectName: process.env.VOLCENGINE_PROJECT_NAME || "default",
     host:
-      process.env.VOLCENGINE_ASSET_HOST ||
-      "ark.cn-beijing.volcengineapi.com",
+      process.env.VOLCENGINE_ASSET_HOST || "ark.cn-beijing.volcengineapi.com",
     region: process.env.VOLCENGINE_ASSET_REGION || "cn-beijing",
     service: "ark",
     version: "2024-01-01",
@@ -54,7 +61,7 @@ const config = {
   },
   db: {
     url: process.env.DATABASE_URL,
-  }
+  },
 };
 
 // Simple validation to warn if critical keys are missing
@@ -73,7 +80,9 @@ const requiredKeys = [
 if (typeof window === "undefined") {
   requiredKeys.forEach(([name, value]) => {
     if (!value) {
-      console.warn(`[CONFIG] Warning: Missing critical environment variable: ${name}`);
+      console.warn(
+        `[CONFIG] Warning: Missing critical environment variable: ${name}`,
+      );
     }
   });
 }

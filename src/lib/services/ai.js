@@ -6,8 +6,16 @@ import {
   DEFAULT_CREDIT_TIER_ID,
   getCreditTier,
 } from "@/lib/server/billing-tiers";
-import { getEstimatedSeedanceCreditCost } from "@/lib/seedance-pricing";
-import { getCreditProfitFactor } from "@/lib/server/credit-pricing";
+import {
+  SEEDANCE_HIGH_RESOLUTIONS,
+  SEEDANCE_RESOLUTION_OPTIONS,
+  getEstimatedSeedanceCreditCost,
+  isSeedanceResolutionSupported,
+} from "@/lib/seedance-pricing";
+import {
+  getCreditProfitFactor,
+  getSeedancePricingMode,
+} from "@/lib/server/credit-pricing";
 
 /**
  * Service to manage AI generations and interactions.
@@ -17,14 +25,20 @@ import { getCreditProfitFactor } from "@/lib/server/credit-pricing";
  */
 export const AIService = {
   aspectRatios: new Set(["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"]),
-  resolutions: new Set(["480p", "720p", "1080p"]),
+  resolutions: new Set(SEEDANCE_RESOLUTION_OPTIONS),
   generationModes: new Set([
     "text-to-video",
     "image-to-video",
     "reference-to-video",
   ]),
 
-  buildContent({ prompt, mode, images_list = [], video_files = [], audio_files = [] }) {
+  buildContent({
+    prompt,
+    mode,
+    images_list = [],
+    video_files = [],
+    audio_files = [],
+  }) {
     const content = [];
 
     if (prompt) {
@@ -66,7 +80,23 @@ export const AIService = {
     return content;
   },
 
-  async generate(userId, { mode, prompt, aspect_ratio = "16:9", resolution = "720p", duration = 5, model, seed = -1, camera_fixed = false, generate_audio = true, images_list = [], video_files = [], audio_files = [] }) {
+  async generate(
+    userId,
+    {
+      mode,
+      prompt,
+      aspect_ratio = "16:9",
+      resolution = "720p",
+      duration = 5,
+      model,
+      seed = -1,
+      camera_fixed = false,
+      generate_audio = true,
+      images_list = [],
+      video_files = [],
+      audio_files = [],
+    },
+  ) {
     const durationSeconds = parseInt(duration);
     const seedValue =
       typeof seed === "string" && seed.trim() === "" ? NaN : Number(seed);
@@ -97,20 +127,36 @@ export const AIService = {
     ) {
       throw new Error("Image to Video requires one or two images");
     }
-    if (!Number.isInteger(durationSeconds) || durationSeconds < 4 || durationSeconds > 15) {
+    if (
+      !Number.isInteger(durationSeconds) ||
+      durationSeconds < 4 ||
+      durationSeconds > 15
+    ) {
       throw new Error("Duration must be between 4 and 15 seconds");
     }
     if (!config.ai.seedance.models[modelKey]) {
       throw new Error("Unsupported Seedance model");
     }
-    if (modelKey === "seedance-2.0-fast" && resolution === "1080p") {
-      throw new Error("1080p is not supported by seedance-2.0-fast");
+    const seedancePricingMode = getSeedancePricingMode();
+    if (
+      !isSeedanceResolutionSupported({
+        model: modelKey,
+        resolution,
+        pricingMode: seedancePricingMode,
+      })
+    ) {
+      throw new Error(`${resolution} is not supported by ${modelKey}`);
     }
     const userCreditTier = await UserService.getCreditTier(userId);
     const creditTier =
       getCreditTier(userCreditTier) || getCreditTier(DEFAULT_CREDIT_TIER_ID);
-    if (resolution === "1080p" && !creditTier.supports1080p) {
-      throw new Error("1080p requires a standard or premium credit tier");
+    if (
+      SEEDANCE_HIGH_RESOLUTIONS.includes(resolution) &&
+      !creditTier.supports1080p
+    ) {
+      throw new Error(
+        `${resolution} requires a standard or premium credit tier`,
+      );
     }
 
     const apiKey = config.ai.seedance.apiKey;
@@ -133,6 +179,7 @@ export const AIService = {
       model: modelKey,
       hasVideoInput: selectedVideos.length > 0,
       profitFactor: getCreditProfitFactor(),
+      pricingMode: seedancePricingMode,
     });
     const [images, videos, audio] = await Promise.all([
       AssetService.resolveGenerationReferences({
@@ -191,7 +238,9 @@ export const AIService = {
 
       if (!submitRes.ok) {
         const errorText = await submitRes.text();
-        throw new Error(`API Submission Failed: ${submitRes.status} ${errorText}`);
+        throw new Error(
+          `API Submission Failed: ${submitRes.status} ${errorText}`,
+        );
       }
 
       const submitData = await submitRes.json();
@@ -221,7 +270,7 @@ export const AIService = {
             estimatedCredit,
             creditTierSnapshot: creditTier.id,
             prioritySnapshot: priority,
-          }
+          },
         });
       }
     } catch (error) {
@@ -244,7 +293,7 @@ export const AIService = {
     if (!creationModel) return { status: "processing" };
 
     const creation = await creationModel.findUnique({
-      where: { requestId }
+      where: { requestId },
     });
 
     if (!creation) {
@@ -256,9 +305,12 @@ export const AIService = {
     }
 
     if (creation.status === "failed") {
-      return { status: "failed", error: creation.error || "Generation failed." };
+      return {
+        status: "failed",
+        error: creation.error || "Generation failed.",
+      };
     }
 
     return { status: "processing" };
-  }
+  },
 };

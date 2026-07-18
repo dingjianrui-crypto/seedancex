@@ -1,8 +1,18 @@
 const CREDITS_PER_DOLLAR = 2000;
 const TOKENS_PER_MILLION = 1_000_000;
 const FRAME_RATE = 24;
+const RMB_PER_USD = 6.77;
 
 export const DEFAULT_CREDIT_PROFIT_FACTOR = 1.2;
+export const DEFAULT_SEEDANCE_PRICING_MODE = "RMB";
+export const SEEDANCE_PRICING_MODES = ["RMB", "USD"];
+export const SEEDANCE_MODEL_OPTIONS = [
+  "seedance-2.0",
+  "seedance-2.0-fast",
+  "seedance-2.0-mini",
+];
+export const SEEDANCE_RESOLUTION_OPTIONS = ["480p", "720p", "1080p", "4k"];
+export const SEEDANCE_HIGH_RESOLUTIONS = ["1080p", "4k"];
 
 const OUTPUT_DIMENSIONS = {
   "480p": {
@@ -29,19 +39,66 @@ const OUTPUT_DIMENSIONS = {
     "9:16": [1080, 1920],
     "21:9": [2206, 946],
   },
+  "4k": {
+    "16:9": [3840, 2160],
+    "4:3": [3328, 2496],
+    "1:1": [2880, 2880],
+    "3:4": [2496, 3328],
+    "9:16": [2160, 3840],
+    "21:9": [4412, 1892],
+  },
 };
 
-const PRICE_PER_MILLION_TOKENS = {
+const PRICE_PER_MILLION_TOKENS_RMB = {
+  "seedance-2.0": {
+    default: {
+      "480p": 46,
+      "720p": 46,
+      "1080p": 51,
+      "4k": 26,
+    },
+    withVideoInput: {
+      "480p": 28,
+      "720p": 28,
+      "1080p": 31,
+      "4k": 16,
+    },
+  },
+  "seedance-2.0-fast": {
+    default: {
+      "480p": 37,
+      "720p": 37,
+    },
+    withVideoInput: {
+      "480p": 22,
+      "720p": 22,
+    },
+  },
+  "seedance-2.0-mini": {
+    default: {
+      "480p": 23,
+      "720p": 23,
+    },
+    withVideoInput: {
+      "480p": 14,
+      "720p": 14,
+    },
+  },
+};
+
+const PRICE_PER_MILLION_TOKENS_USD = {
   "seedance-2.0": {
     default: {
       "480p": 7,
       "720p": 7,
       "1080p": 7.7,
+      "4k": 4,
     },
     withVideoInput: {
       "480p": 4.3,
       "720p": 4.3,
       "1080p": 4.7,
+      "4k": 2.4,
     },
   },
   "seedance-2.0-fast": {
@@ -54,7 +111,64 @@ const PRICE_PER_MILLION_TOKENS = {
       "720p": 3.3,
     },
   },
+  "seedance-2.0-mini": {
+    default: {
+      "480p": 3.5,
+      "720p": 3.5,
+    },
+    withVideoInput: {
+      "480p": 2.1,
+      "720p": 2.1,
+    },
+  },
 };
+
+const PRICE_PER_MILLION_TOKENS_BY_MODE = {
+  RMB: PRICE_PER_MILLION_TOKENS_RMB,
+  USD: PRICE_PER_MILLION_TOKENS_USD,
+};
+
+export function normalizeSeedancePricingMode(pricingMode) {
+  const normalized = String(pricingMode || DEFAULT_SEEDANCE_PRICING_MODE)
+    .trim()
+    .toUpperCase();
+
+  return SEEDANCE_PRICING_MODES.includes(normalized)
+    ? normalized
+    : DEFAULT_SEEDANCE_PRICING_MODE;
+}
+
+function getPricePerMillionTokensUsd({
+  model,
+  resolution,
+  hasVideoInput,
+  pricingMode,
+}) {
+  const normalizedPricingMode = normalizeSeedancePricingMode(pricingMode);
+  const pricing =
+    PRICE_PER_MILLION_TOKENS_BY_MODE[normalizedPricingMode]?.[model];
+  const pricePerMillionTokens =
+    pricing?.[hasVideoInput ? "withVideoInput" : "default"]?.[resolution];
+
+  if (pricePerMillionTokens === undefined) {
+    throw new Error("Unsupported Seedance pricing configuration");
+  }
+
+  return normalizedPricingMode === "RMB"
+    ? pricePerMillionTokens / RMB_PER_USD
+    : pricePerMillionTokens;
+}
+
+export function isSeedanceResolutionSupported({
+  model,
+  resolution,
+  pricingMode = DEFAULT_SEEDANCE_PRICING_MODE,
+}) {
+  const normalizedPricingMode = normalizeSeedancePricingMode(pricingMode);
+  const pricing = PRICE_PER_MILLION_TOKENS_BY_MODE[normalizedPricingMode];
+
+  return pricing?.[model]?.default?.[resolution] !== undefined;
+}
 
 export function getEstimatedVideoTokens({ duration, resolution, aspectRatio }) {
   const dimensions = OUTPUT_DIMENSIONS[resolution]?.[aspectRatio];
@@ -73,24 +187,25 @@ export function getSeedanceCreditCost({
   resolution,
   hasVideoInput,
   profitFactor = DEFAULT_CREDIT_PROFIT_FACTOR,
+  pricingMode = DEFAULT_SEEDANCE_PRICING_MODE,
 }) {
-  const pricing = PRICE_PER_MILLION_TOKENS[model];
-  const pricePerMillionTokens =
-    pricing?.[hasVideoInput ? "withVideoInput" : "default"]?.[resolution];
-
-  if (!pricePerMillionTokens) {
-    throw new Error("Unsupported Seedance pricing configuration");
-  }
   if (!Number.isFinite(profitFactor) || profitFactor <= 0) {
     throw new Error("Credit profit factor must be a positive number");
   }
 
+  const pricePerMillionTokensUsd = getPricePerMillionTokensUsd({
+    model,
+    resolution,
+    hasVideoInput,
+    pricingMode,
+  });
+
   return Math.ceil(
     (totalTokens *
-      pricePerMillionTokens *
+      pricePerMillionTokensUsd *
       CREDITS_PER_DOLLAR *
       profitFactor) /
-      TOKENS_PER_MILLION
+      TOKENS_PER_MILLION,
   );
 }
 
@@ -101,6 +216,7 @@ export function getEstimatedSeedanceCreditCost({
   model,
   hasVideoInput,
   profitFactor = DEFAULT_CREDIT_PROFIT_FACTOR,
+  pricingMode = DEFAULT_SEEDANCE_PRICING_MODE,
 }) {
   const totalTokens = getEstimatedVideoTokens({
     duration,
@@ -114,5 +230,6 @@ export function getEstimatedSeedanceCreditCost({
     resolution,
     hasVideoInput,
     profitFactor,
+    pricingMode,
   });
 }

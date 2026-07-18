@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSeedanceCreditCost } from "@/lib/seedance-pricing";
-import { getCreditProfitFactor } from "@/lib/server/credit-pricing";
+import {
+  getCreditProfitFactor,
+  getSeedancePricingMode,
+} from "@/lib/server/credit-pricing";
 
 export const runtime = "nodejs";
 
@@ -26,7 +29,12 @@ function isSucceeded(data) {
 }
 
 function getSourceVideoUrl(data) {
-  return data.content?.video_url || data.content?.videoUrl || data.video_url || data.videoUrl;
+  return (
+    data.content?.video_url ||
+    data.content?.videoUrl ||
+    data.video_url ||
+    data.videoUrl
+  );
 }
 
 function getTotalTokens(data) {
@@ -67,16 +75,15 @@ async function failCreationAndRefund(creation, error) {
 }
 
 async function completeCreationAndReconcile(creation, videoUrl, totalTokens) {
-  const model =
-    creation.quality === "seedance-2.0-fast"
-      ? "seedance-2.0-fast"
-      : "seedance-2.0";
+  const model = creation.quality || "seedance-2.0";
   const creditCost = getSeedanceCreditCost({
     totalTokens,
     model,
     resolution: creation.resolution,
-    hasVideoInput: creation.videoFiles.length > 0,
+    hasVideoInput:
+      Array.isArray(creation.videoFiles) && creation.videoFiles.length > 0,
     profitFactor: getCreditProfitFactor(),
+    pricingMode: getSeedancePricingMode(),
   });
 
   return prisma.$transaction(async (tx) => {
@@ -115,8 +122,14 @@ export async function POST(req) {
     const requestId = getRequestId(data);
 
     if (!requestId) {
-      console.error("[SEEDANCE_WEBHOOK_ERROR] Missing request id in payload", data);
-      return NextResponse.json({ error: "Missing request id" }, { status: 400 });
+      console.error(
+        "[SEEDANCE_WEBHOOK_ERROR] Missing request id in payload",
+        data,
+      );
+      return NextResponse.json(
+        { error: "Missing request id" },
+        { status: 400 },
+      );
     }
 
     const creation = await prisma.creation.findUnique({
@@ -124,8 +137,13 @@ export async function POST(req) {
     });
 
     if (!creation) {
-      console.warn(`[SEEDANCE_WEBHOOK] Creation with requestId ${requestId} not found.`);
-      return NextResponse.json({ error: "Creation not found" }, { status: 404 });
+      console.warn(
+        `[SEEDANCE_WEBHOOK] Creation with requestId ${requestId} not found.`,
+      );
+      return NextResponse.json(
+        { error: "Creation not found" },
+        { status: 404 },
+      );
     }
 
     if (creation.status === "completed") {
@@ -144,28 +162,37 @@ export async function POST(req) {
 
     const sourceVideoUrl = getSourceVideoUrl(data);
     if (!isSucceeded(data)) {
-      return NextResponse.json({ success: true, status: data.status || "received" });
+      return NextResponse.json({
+        success: true,
+        status: data.status || "received",
+      });
     }
 
     if (!sourceVideoUrl) {
       return NextResponse.json(
-        { error: "Succeeded Seedance callback did not include content.video_url." },
-        { status: 400 }
+        {
+          error:
+            "Succeeded Seedance callback did not include content.video_url.",
+        },
+        { status: 400 },
       );
     }
 
     const totalTokens = getTotalTokens(data);
     if (totalTokens === null) {
       return NextResponse.json(
-        { error: "Succeeded Seedance callback did not include valid usage.total_tokens." },
-        { status: 400 }
+        {
+          error:
+            "Succeeded Seedance callback did not include valid usage.total_tokens.",
+        },
+        { status: 400 },
       );
     }
 
     const completed = await completeCreationAndReconcile(
       creation,
       sourceVideoUrl,
-      totalTokens
+      totalTokens,
     );
 
     return NextResponse.json({
@@ -175,6 +202,9 @@ export async function POST(req) {
     });
   } catch (error) {
     console.error("[SEEDANCE_WEBHOOK_ERROR]", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Internal Server Error" },
+      { status: 500 },
+    );
   }
 }

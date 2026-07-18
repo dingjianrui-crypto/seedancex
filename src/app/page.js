@@ -20,7 +20,12 @@ import { downloadMedia } from "@/lib/utils";
 import { ManagedAssetPicker } from "@/components/saas/ManagedAssetPicker";
 import {
   DEFAULT_CREDIT_PROFIT_FACTOR,
+  DEFAULT_SEEDANCE_PRICING_MODE,
+  SEEDANCE_HIGH_RESOLUTIONS,
+  SEEDANCE_MODEL_OPTIONS,
+  SEEDANCE_RESOLUTION_OPTIONS,
   getEstimatedSeedanceCreditCost,
+  isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
 import { hasPremiumAssetsAccess } from "@/lib/premium-assets";
 
@@ -33,22 +38,37 @@ const ASPECT_RATIOS = [
   { label: "21:9", value: "21:9" },
 ];
 
-const RESOLUTIONS = [
-  { value: "480p", label: "480p" },
-  { value: "720p", label: "720p" },
-  { value: "1080p", label: "1080p" },
-];
+const RESOLUTIONS = SEEDANCE_RESOLUTION_OPTIONS.map((resolution) => ({
+  value: resolution,
+  label: resolution,
+}));
 
 const DURATIONS = Array.from({ length: 12 }, (_, i) => ({
   value: i + 4,
   label: `${i + 4} Seconds`,
 }));
 
-const MODELS = [
-  { value: "seedance-2.0", label: "seedance-2.0" },
-  { value: "seedance-2.0-fast", label: "seedance-2.0-fast" },
-];
+const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
+  value: model,
+  label: model,
+}));
+const HIGH_RESOLUTIONS = new Set(SEEDANCE_HIGH_RESOLUTIONS);
 const IMAGE_TO_VIDEO_MAX_IMAGES = 2;
+
+function canSelectResolutionForTier(resolution, creditTier) {
+  return !HIGH_RESOLUTIONS.has(resolution) || creditTier !== "basic";
+}
+
+function getAvailableResolutionOptions(model, creditTier, pricingMode) {
+  return RESOLUTIONS.filter(
+    (option) =>
+      isSeedanceResolutionSupported({
+        model,
+        resolution: option.value,
+        pricingMode,
+      }) && canSelectResolutionForTier(option.value, creditTier),
+  );
+}
 
 function CustomSelect({ label, value, options, onChange, icon: Icon }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -133,12 +153,22 @@ export default function Home() {
   const [creditProfitFactor, setCreditProfitFactor] = useState(
     DEFAULT_CREDIT_PROFIT_FACTOR,
   );
+  const [seedancePricingMode, setSeedancePricingMode] = useState(
+    DEFAULT_SEEDANCE_PRICING_MODE,
+  );
   const creditTier = session?.user?.creditTier || "basic";
   const hasAssetsAccess = hasPremiumAssetsAccess(creditTier);
-  const canSelect1080p =
-    creditTier !== "basic" && model !== "seedance-2.0-fast";
-  const effectiveResolution =
-    resolution === "1080p" && !canSelect1080p ? "720p" : resolution;
+  const availableResolutions = getAvailableResolutionOptions(
+    model,
+    creditTier,
+    seedancePricingMode,
+  );
+  const selectedResolutionAvailable = availableResolutions.some(
+    (option) => option.value === resolution,
+  );
+  const effectiveResolution = selectedResolutionAvailable
+    ? resolution
+    : availableResolutions[0]?.value || "720p";
   const [imagesList, setImagesList] = useState([]); // Max 9 URLs for I2V/Reference
   const [videoFiles, setVideoFiles] = useState([]); // Max 3 URLs for Reference
   const [audioFiles, setAudioFiles] = useState([]); // Max 3 URLs for Reference
@@ -177,6 +207,9 @@ export default function Home() {
         ) {
           setCreditProfitFactor(data.creditProfitFactor);
         }
+        if (response.ok && data.seedancePricingMode) {
+          setSeedancePricingMode(data.seedancePricingMode);
+        }
       } catch (pricingConfigError) {
         if (pricingConfigError.name !== "AbortError") {
           console.error("[PRICING_CONFIG_ERROR]", pricingConfigError);
@@ -189,18 +222,31 @@ export default function Home() {
   }, []);
 
   const MODES = [
-    { id: "text-to-video", label: "Text", fullLabel: "Text to Video", icon: FaBolt },
-    { id: "image-to-video", label: "Image", fullLabel: "Image to Video", icon: IoImageOutline },
-    { id: "reference-to-video", label: "Reference", fullLabel: "Reference to Video", icon: FaSyncAlt },
+    {
+      id: "text-to-video",
+      label: "Text",
+      fullLabel: "Text to Video",
+      icon: FaBolt,
+    },
+    {
+      id: "image-to-video",
+      label: "Image",
+      fullLabel: "Image to Video",
+      icon: IoImageOutline,
+    },
+    {
+      id: "reference-to-video",
+      label: "Reference",
+      fullLabel: "Reference to Video",
+      icon: FaSyncAlt,
+    },
   ];
 
   const getReferencePreviewUrl = (reference) =>
     typeof reference === "string" ? reference : reference.previewUrl;
 
   const getReferenceDisplayName = (reference) =>
-    typeof reference === "string"
-      ? getDisplayName(reference)
-      : reference.name;
+    typeof reference === "string" ? getDisplayName(reference) : reference.name;
 
   const getGenerationReference = (reference) =>
     typeof reference === "string" ? reference : { assetId: reference.assetId };
@@ -293,7 +339,10 @@ export default function Home() {
       return;
     }
 
-    setReferenceItems((items) => [...items, createReferenceItem(type, reference)]);
+    setReferenceItems((items) => [
+      ...items,
+      createReferenceItem(type, reference),
+    ]);
     setAssetPickerType(null);
   };
 
@@ -341,7 +390,10 @@ export default function Home() {
 
     setPrompt(nextPrompt);
 
-    if (mode === "reference-to-video" && nextPrompt[cursorPosition - 1] === "@") {
+    if (
+      mode === "reference-to-video" &&
+      nextPrompt[cursorPosition - 1] === "@"
+    ) {
       setReferenceTriggerIndex(cursorPosition - 1);
       setReferencePickerOpen(true);
       return;
@@ -358,12 +410,15 @@ export default function Home() {
 
   const insertReferenceToken = (option) => {
     const startIndex =
-      referenceTriggerIndex ?? promptInputRef.current?.selectionStart ?? prompt.length;
+      referenceTriggerIndex ??
+      promptInputRef.current?.selectionStart ??
+      prompt.length;
     const before = prompt.slice(0, startIndex);
     const after = prompt.slice(startIndex + 1);
     const spacer = after && !after.startsWith(" ") ? " " : "";
     const nextPrompt = `${before}${option.token}${spacer}${after}`;
-    const nextCursorPosition = before.length + option.token.length + spacer.length;
+    const nextCursorPosition =
+      before.length + option.token.length + spacer.length;
 
     setPrompt(nextPrompt);
     setReferencePickerOpen(false);
@@ -472,15 +527,18 @@ export default function Home() {
     }
 
     try {
-      const orderedImagesList = getOrderedReferenceUrls("image", imagesList).map(
-        getGenerationReference,
-      );
-      const orderedVideoFiles = getOrderedReferenceUrls("video", videoFiles).map(
-        getGenerationReference,
-      );
-      const orderedAudioFiles = getOrderedReferenceUrls("audio", audioFiles).map(
-        getGenerationReference,
-      );
+      const orderedImagesList = getOrderedReferenceUrls(
+        "image",
+        imagesList,
+      ).map(getGenerationReference);
+      const orderedVideoFiles = getOrderedReferenceUrls(
+        "video",
+        videoFiles,
+      ).map(getGenerationReference);
+      const orderedAudioFiles = getOrderedReferenceUrls(
+        "audio",
+        audioFiles,
+      ).map(getGenerationReference);
 
       setLoading(true);
       setError(null);
@@ -540,14 +598,18 @@ export default function Home() {
     }
   };
 
-  const availableResolutions = canSelect1080p
-    ? RESOLUTIONS
-    : RESOLUTIONS.filter((option) => option.value !== "1080p");
-
   const handleModelChange = (nextModel) => {
     setModel(nextModel);
-    if (nextModel === "seedance-2.0-fast" && resolution === "1080p") {
-      setResolution("720p");
+    const nextAvailableResolutions = getAvailableResolutionOptions(
+      nextModel,
+      creditTier,
+      seedancePricingMode,
+    );
+
+    if (
+      !nextAvailableResolutions.some((option) => option.value === resolution)
+    ) {
+      setResolution(nextAvailableResolutions[0]?.value || "720p");
     }
   };
 
@@ -558,6 +620,7 @@ export default function Home() {
     model,
     hasVideoInput: mode === "reference-to-video" && videoFiles.length > 0,
     profitFactor: creditProfitFactor,
+    pricingMode: seedancePricingMode,
   });
 
   const activeMode = MODES.find((m) => m.id === mode) || MODES[0];
@@ -596,7 +659,9 @@ export default function Home() {
               />
               <button
                 onClick={() => {
-                  setImagesList(imagesList.filter((_, itemIndex) => itemIndex !== index));
+                  setImagesList(
+                    imagesList.filter((_, itemIndex) => itemIndex !== index),
+                  );
                   removeReferenceItem("image", index);
                 }}
                 className="absolute right-1.5 top-1.5 hidden rounded bg-red-500/90 p-1 text-white group-hover:flex"
@@ -637,7 +702,9 @@ export default function Home() {
               />
               <button
                 onClick={() => {
-                  setVideoFiles(videoFiles.filter((_, itemIndex) => itemIndex !== index));
+                  setVideoFiles(
+                    videoFiles.filter((_, itemIndex) => itemIndex !== index),
+                  );
                   removeReferenceItem("video", index);
                 }}
                 className="absolute right-1.5 top-1.5 hidden rounded bg-red-500/90 p-1 text-white group-hover:flex"
@@ -683,7 +750,9 @@ export default function Home() {
               </div>
               <button
                 onClick={() => {
-                  setAudioFiles(audioFiles.filter((_, itemIndex) => itemIndex !== index));
+                  setAudioFiles(
+                    audioFiles.filter((_, itemIndex) => itemIndex !== index),
+                  );
                   removeReferenceItem("audio", index);
                 }}
                 className="text-muted transition-colors hover:text-red-500"
@@ -934,7 +1003,8 @@ export default function Home() {
                     )}
                   </div>
                   {renderImageReferences("uploaded", "Uploaded Files")}
-                  {hasAssetsAccess && renderImageReferences("managed", "My Assets")}
+                  {hasAssetsAccess &&
+                    renderImageReferences("managed", "My Assets")}
                 </div>
               )}
 
@@ -1000,10 +1070,13 @@ export default function Home() {
                       </span>
                     </div>
                     {imagesList.length === 0 && (
-                      <p className="text-[11px] text-muted">No image references selected.</p>
+                      <p className="text-[11px] text-muted">
+                        No image references selected.
+                      </p>
                     )}
                     {renderImageReferences("uploaded")}
-                    {hasAssetsAccess && renderImageReferences("managed", "My Assets")}
+                    {hasAssetsAccess &&
+                      renderImageReferences("managed", "My Assets")}
                   </div>
 
                   <div className="space-y-3">
@@ -1016,10 +1089,13 @@ export default function Home() {
                       </span>
                     </div>
                     {videoFiles.length === 0 && (
-                      <p className="text-[11px] text-muted">No video references selected.</p>
+                      <p className="text-[11px] text-muted">
+                        No video references selected.
+                      </p>
                     )}
                     {renderVideoReferences("uploaded")}
-                    {hasAssetsAccess && renderVideoReferences("managed", "My Assets")}
+                    {hasAssetsAccess &&
+                      renderVideoReferences("managed", "My Assets")}
                   </div>
 
                   <div className="space-y-3">
@@ -1032,10 +1108,13 @@ export default function Home() {
                       </span>
                     </div>
                     {audioFiles.length === 0 && (
-                      <p className="text-[11px] text-muted">No audio references selected.</p>
+                      <p className="text-[11px] text-muted">
+                        No audio references selected.
+                      </p>
                     )}
                     {renderAudioReferences("uploaded")}
-                    {hasAssetsAccess && renderAudioReferences("managed", "My Assets")}
+                    {hasAssetsAccess &&
+                      renderAudioReferences("managed", "My Assets")}
                   </div>
                 </div>
               )}
@@ -1141,7 +1220,7 @@ export default function Home() {
                 ) : (
                   <>
                     Generate
-                  <span className="rounded-full bg-slate-950/25 px-2 py-0.5 text-[10px]">
+                    <span className="rounded-full bg-slate-950/25 px-2 py-0.5 text-[10px]">
                       Estimated: {estimatedCredit} Credits
                     </span>
                   </>

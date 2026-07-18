@@ -22,7 +22,7 @@ export const CREDIT_TIERS = [
     description: "High-octane generation for serious creators.",
     features: [
       "Full basic features",
-      "1080p Resolution",
+      "1080p and 4k Resolution",
       "Higher Priority Queue",
       "Basic Support",
     ],
