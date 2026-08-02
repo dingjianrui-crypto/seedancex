@@ -19,6 +19,8 @@ import {
   FaVideo,
 } from "react-icons/fa";
 import { hasPremiumAssetsAccess } from "@/lib/premium-assets";
+import { upload } from "@vercel/blob/client";
+import { buildUserAssetPath } from "@/lib/assets/upload-rules";
 
 const PAGE_SIZE = 12;
 
@@ -110,6 +112,7 @@ export function AssetsPageClient() {
           throw new Error(data.error || "Failed to load assets.");
         }
 
+        setError("");
         setAssets(data.items);
         setTotalPages(data.totalPages);
       } catch (fetchError) {
@@ -148,12 +151,24 @@ export function AssetsPageClient() {
     try {
       setUploading(true);
       setError("");
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("name", assetName.trim() || file.name);
+      const blob = await upload(
+        buildUserAssetPath(session.user.id, file.name),
+        file,
+        {
+          access: "public",
+          handleUploadUrl: "/api/assets/upload",
+          multipart: true,
+          ...(file.type ? { contentType: file.type } : {}),
+        },
+      );
       const response = await fetch("/api/assets", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          blobUrl: blob.url,
+          blobPathname: blob.pathname,
+          name: assetName.trim() || file.name,
+        }),
       });
       const data = await response.json();
 
@@ -163,7 +178,7 @@ export function AssetsPageClient() {
 
       setAssetName("");
       setPage(1);
-      await fetchAssets({ refresh: true });
+      await fetchAssets();
     } catch (uploadError) {
       setError(uploadError.message);
     } finally {

@@ -97,13 +97,13 @@ For serverless traffic, use a pooled URL for `DATABASE_URL` and a direct URL for
 
 #### Workflow and Blob configuration
 
-Connect a **public Vercel Blob store** to the project before deploying. The Seedance webhook now records the provider URL, starts a durable Vercel Workflow, streams the remote video directly into Blob, and then replaces both `videoUrl` and `savedUrl` with the Blob URL. Streaming avoids loading the entire video into function memory.
+Connect a **public Vercel Blob store** to the project before deploying. The Seedance webhook records the provider URL, starts a durable Vercel Workflow, streams the remote video directly into Blob, and then replaces both `videoUrl` and `savedUrl` with the Blob URL. The managed-assets page also uploads directly from the browser to Blob, then starts a separate Workflow that registers the Blob URL with Volcengine and reconciles the remote asset status. Direct uploads avoid Vercel's 4.5 MB Function request-body limit.
 
 No separate Workflow credentials are required on Vercel. The `workflow` package and `withWorkflow()` integration provision the managed Workflow backend during deployment. Enable **Fluid compute** under **Settings → Functions**. Workflow generates its transfer step with `maxDuration: "max"`, so Vercel assigns the longest duration supported by the project's plan; the webhook route itself remains short and only schedules the work.
 
 Production and Preview use isolated Workflow environments. Each environment must have its own valid database and Blob variables. The current Blob store is public because browsers play the returned media URL directly; use a private Blob delivery design if generated videos must be access-controlled.
 
-Workflow retries the transfer up to eight times and uses a deterministic Blob path, making callback retries safe. View run state and retry failures in the project's **Workflow** dashboard. See [Vercel Workflow](https://vercel.com/docs/workflows) and [Vercel Blob uploads](https://vercel.com/docs/vercel-blob/using-blob-sdk#upload-a-blob).
+Workflow retries video transfers and safe Volcengine asset operations up to eight times. `CreateAsset` retries are deliberately limited to connection failures that prove the request was not sent, plus explicit rate limits, because the provider does not document an idempotency key for this operation; read-only status checks also retry response timeouts and server errors. Volcengine calls use exponential backoff, a 30-second connection timeout, and a 120-second total request timeout. The asset routes set `maxDuration = 300`, while Workflow-generated step functions use `maxDuration: "max"`; the effective ceiling is determined by the Vercel plan. View run state and retry failures in the project's **Workflow** dashboard. See [Vercel Workflow](https://vercel.com/docs/workflows), [Vercel Blob client uploads](https://vercel.com/docs/vercel-blob/client-upload), and [Vercel Function duration](https://vercel.com/docs/functions/configuring-functions/duration).
 
 ### 3. Initialize or synchronize the database before deploying
 
@@ -187,8 +187,9 @@ After the schema is synchronized or migrations are applied:
 3. Open `/api/auth/session`; a signed-out installation should return a valid JSON response rather than a database or server error.
 4. Sign in with Google and create a video. Confirm that the Seedance webhook returns a `persistenceRunId`, the Workflow run completes, and the creation's final URL uses the connected Vercel Blob hostname.
 5. Open Gallery and verify that the Blob-backed creation persists after a refresh.
-6. Publish the creation and confirm that it appears in the home-page Community Showcase.
-7. Complete a Stripe test checkout and verify receipt of the production webhook before enabling live mode.
+6. Open My Assets and upload an image larger than 4.5 MB. Confirm that the browser uploads it directly to Blob, an asset-registration Workflow run starts, and its status reaches `Active`.
+7. Publish the creation and confirm that it appears in the home-page Community Showcase.
+8. Complete a Stripe test checkout and verify receipt of the production webhook before enabling live mode.
 
 When an environment variable is added or changed, redeploy: existing Vercel deployments do not receive the updated value. See [Vercel environment variables](https://vercel.com/docs/environment-variables).
 

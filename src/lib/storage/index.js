@@ -46,4 +46,8 @@ export const StorageService = {
       allowOverwrite: true,
     });
   },
+
+  getMetadata(urlOrPathname) {
+    return storageProvider.getMetadata(urlOrPathname);
+  },
 };

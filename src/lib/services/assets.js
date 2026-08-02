@@ -3,27 +3,19 @@ import config from "@/lib/config";
 import { StorageService } from "@/lib/storage";
 import { VolcengineAssetApi } from "./volcengine-assets";
 import { assertPremiumAssetsAccess } from "@/lib/server/premium-assets";
+import {
+  getAssetUploadRule,
+  getUserAssetPrefix,
+  isPendingRemoteAssetId,
+  PENDING_REMOTE_ASSET_PREFIX,
+} from "@/lib/assets/upload-rules";
+import { randomUUID } from "crypto";
 
 const STATUS_PROCESSING = "Processing";
 const STATUS_ACTIVE = "Active";
 const STATUS_FAILED = "Failed";
 const PAGE_SIZE_DEFAULT = 12;
 const PAGE_SIZE_MAX = 100;
-
-const FILE_RULES = {
-  Image: {
-    extensions: new Set(["jpeg", "jpg", "png", "webp", "bmp", "tiff", "gif", "heic", "heif"]),
-    maxBytes: 30 * 1024 * 1024,
-  },
-  Video: {
-    extensions: new Set(["mp4", "mov"]),
-    maxBytes: 50 * 1024 * 1024,
-  },
-  Audio: {
-    extensions: new Set(["wav", "mp3"]),
-    maxBytes: 15 * 1024 * 1024,
-  },
-};
 
 function clampInteger(value, fallback, min, max) {
   const parsed = Number.parseInt(value, 10);
@@ -43,33 +35,17 @@ function normalizeName(value, fallback) {
   return name.slice(0, 64);
 }
 
-function getExtension(filename) {
-  return String(filename || "").toLowerCase().split(".").pop();
-}
-
-function inferAssetType(file) {
-  const extension = getExtension(file.name);
-
-  return Object.entries(FILE_RULES).find(([, rule]) =>
-    rule.extensions.has(extension),
-  )?.[0];
-}
-
-function validateUpload(file) {
-  if (!file || typeof file.name !== "string" || typeof file.size !== "number") {
-    throw new Error("A file is required.");
-  }
-
-  const type = inferAssetType(file);
-  if (!type) {
+function validateUploadedBlob(metadata) {
+  const rule = getAssetUploadRule(metadata.pathname);
+  if (!rule) {
     throw new Error("Unsupported asset format.");
   }
 
-  if (file.size <= 0 || file.size > FILE_RULES[type].maxBytes) {
-    throw new Error(`${type} file size is outside the supported limit.`);
+  if (metadata.size <= 0 || metadata.size > rule.maxBytes) {
+    throw new Error(`${rule.type} file size is outside the supported limit.`);
   }
 
-  return type;
+  return rule.type;
 }
 
 function getSharedAssetConfig() {
@@ -96,7 +72,12 @@ function toAssetDto(asset) {
 }
 
 async function syncAsset(asset) {
-  if (!asset || asset.deletedAt || asset.status !== STATUS_PROCESSING) {
+  if (
+    !asset ||
+    asset.deletedAt ||
+    asset.status !== STATUS_PROCESSING ||
+    isPendingRemoteAssetId(asset.remoteAssetId)
+  ) {
     return asset;
   }
 
@@ -151,38 +132,68 @@ function normalizeReference(reference) {
 }
 
 export const AssetService = {
-  async createAsset({ userId, file, name }) {
-    const type = validateUpload(file);
+  async createPendingAsset({ userId, blobUrl, blobPathname, name }) {
+    if (!blobUrl) {
+      throw new Error("Uploaded Blob URL is required.");
+    }
+
+    const metadata = await StorageService.getMetadata(blobUrl);
+    const expectedPrefix = getUserAssetPrefix(userId);
+    if (!metadata.pathname.startsWith(expectedPrefix)) {
+      throw new Error("Uploaded Blob does not belong to the current user.");
+    }
+    if (blobPathname && metadata.pathname !== blobPathname) {
+      throw new Error("Uploaded Blob pathname does not match.");
+    }
+
+    const type = validateUploadedBlob(metadata);
     const { groupId, projectName } = getSharedAssetConfig();
-    const assetName = normalizeName(name, file.name);
-    const blob = await StorageService.uploadUserFile({ userId, file });
-    const result = await VolcengineAssetApi.createAsset({
-      groupId,
-      projectName,
-      url: blob.url,
-      name: assetName,
-      assetType: type,
+    const assetName = normalizeName(name, metadata.pathname.split("/").pop());
+    const existing = await prisma.asset.findFirst({
+      where: {
+        userId,
+        sourceBlobUrl: metadata.url,
+        deletedAt: null,
+      },
     });
 
-    if (!result.Id) {
-      throw new Error("Volcengine CreateAsset did not return an asset ID.");
+    if (existing) {
+      return { asset: toAssetDto(existing), created: false };
     }
 
     const asset = await prisma.asset.create({
       data: {
-        remoteAssetId: result.Id,
+        remoteAssetId: `${PENDING_REMOTE_ASSET_PREFIX}${randomUUID()}`,
         userId,
         name: assetName,
         type,
-        sourceBlobUrl: blob.url,
-        sourceBlobPathname: blob.pathname,
+        sourceBlobUrl: metadata.url,
+        sourceBlobPathname: metadata.pathname,
         status: STATUS_PROCESSING,
         groupIdSnapshot: groupId,
         projectNameSnapshot: projectName,
       },
     });
 
-    return toAssetDto(asset);
+    return { asset: toAssetDto(asset), created: true };
+  },
+
+  async markRegistrationStartFailed({ id, message }) {
+    return prisma.asset.updateMany({
+      where: {
+        id,
+        remoteAssetId: { startsWith: PENDING_REMOTE_ASSET_PREFIX },
+        deletedAt: null,
+      },
+      data: {
+        status: STATUS_FAILED,
+        errorCode: "WORKFLOW_START_FAILED",
+        errorMessage: String(message || "Asset registration could not be queued.").slice(
+          0,
+          1000,
+        ),
+      },
+    });
   },
 
   async listAssets({ userId, page, pageSize, status, refreshProcessing = false }) {
@@ -238,10 +249,12 @@ export const AssetService = {
       throw new Error("Asset not found.");
     }
 
-    await VolcengineAssetApi.deleteAsset({
-      id: asset.remoteAssetId,
-      projectName: asset.projectNameSnapshot,
-    });
+    if (!isPendingRemoteAssetId(asset.remoteAssetId)) {
+      await VolcengineAssetApi.deleteAsset({
+        id: asset.remoteAssetId,
+        projectName: asset.projectNameSnapshot,
+      });
+    }
     await prisma.asset.update({
       where: { id: asset.id },
       data: { deletedAt: new Date() },

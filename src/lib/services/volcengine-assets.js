@@ -1,5 +1,15 @@
 import { createHash, createHmac } from "crypto";
+import { Agent, fetch } from "undici";
 import config from "@/lib/config";
+
+const ASSET_API_CONNECT_TIMEOUT_MS = 30_000;
+const ASSET_API_RESPONSE_TIMEOUT_MS = 60_000;
+const ASSET_API_TOTAL_TIMEOUT_MS = 120_000;
+const assetApiDispatcher = new Agent({
+  connectTimeout: ASSET_API_CONNECT_TIMEOUT_MS,
+  headersTimeout: ASSET_API_RESPONSE_TIMEOUT_MS,
+  bodyTimeout: ASSET_API_RESPONSE_TIMEOUT_MS,
+});
 
 function hashSha256(content) {
   return createHash("sha256").update(content).digest("hex");
@@ -31,6 +41,7 @@ function getApiError(payload, status) {
     `Volcengine asset API request failed with status ${status}.`;
   const error = new Error(message);
   error.code = metadataError?.Code || payload?.code || "VOLCENGINE_ASSET_API_ERROR";
+  error.status = status;
   return error;
 }
 
@@ -94,6 +105,8 @@ async function requestAssetApi(action, body) {
     },
     body: payload,
     cache: "no-store",
+    dispatcher: assetApiDispatcher,
+    signal: AbortSignal.timeout(ASSET_API_TOTAL_TIMEOUT_MS),
   });
   const text = await response.text();
   let data;

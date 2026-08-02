@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { start } from "workflow/api";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 import { AssetService } from "@/lib/services/assets";
@@ -6,9 +7,10 @@ import {
   assertPremiumAssetsAccess,
   PREMIUM_ASSETS_ACCESS_ERROR,
 } from "@/lib/server/premium-assets";
+import { registerManagedAssetWorkflow } from "@/workflows/register-managed-asset";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const ALLOWED_STATUSES = new Set(["Active", "Processing", "Failed"]);
 
@@ -18,7 +20,9 @@ function getErrorStatus(error) {
   if (
     error.message.includes("required") ||
     error.message.includes("Unsupported") ||
-    error.message.includes("outside the supported")
+    error.message.includes("outside the supported") ||
+    error.message.includes("does not belong") ||
+    error.message.includes("does not match")
   ) {
     return 400;
   }
@@ -68,14 +72,32 @@ export async function POST(req) {
 
   try {
     await assertPremiumAssetsAccess(session.user.id);
-    const formData = await req.formData();
-    const asset = await AssetService.createAsset({
+    const data = await req.json();
+    const result = await AssetService.createPendingAsset({
       userId: session.user.id,
-      file: formData.get("file"),
-      name: formData.get("name"),
+      blobUrl: data.blobUrl,
+      blobPathname: data.blobPathname,
+      name: data.name,
     });
 
-    return NextResponse.json(asset, { status: 201 });
+    let registrationRunId = null;
+    if (result.created) {
+      try {
+        const run = await start(registerManagedAssetWorkflow, [result.asset.id]);
+        registrationRunId = run.runId;
+      } catch (error) {
+        await AssetService.markRegistrationStartFailed({
+          id: result.asset.id,
+          message: error.message,
+        });
+        throw error;
+      }
+    }
+
+    return NextResponse.json(
+      { ...result.asset, registrationRunId },
+      { status: result.created ? 202 : 200 },
+    );
   } catch (error) {
     console.error("[ASSETS_POST_ERROR]", error);
     return NextResponse.json(

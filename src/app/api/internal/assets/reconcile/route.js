@@ -3,7 +3,7 @@ import config from "@/lib/config";
 import { AssetService } from "@/lib/services/assets";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req) {
   const secret = config.assets.reconcileSecret;

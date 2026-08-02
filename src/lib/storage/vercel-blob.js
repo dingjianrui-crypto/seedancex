@@ -1,4 +1,4 @@
-import { put } from "@vercel/blob";
+import { head, put } from "@vercel/blob";
 import config from "@/lib/config";
 
 export const vercelBlobStorage = {
@@ -23,5 +23,15 @@ export const vercelBlobStorage = {
     }
 
     return put(pathname, body, options);
+  },
+
+  async getMetadata(urlOrPathname) {
+    const options = {};
+
+    if (config.storage.vercelBlobReadWriteToken) {
+      options.token = config.storage.vercelBlobReadWriteToken;
+    }
+
+    return head(urlOrPathname, options);
   },
 };
