@@ -9,6 +9,9 @@ import {
   FaExpandAlt,
   FaMusic,
   FaTrash,
+  FaGlobe,
+  FaLock,
+  FaHeart,
 } from "react-icons/fa";
 import { useRouter } from "next/navigation";
 import { downloadMedia } from "@/lib/utils";
@@ -31,6 +34,7 @@ export default function CreationsPage() {
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [publishingId, setPublishingId] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
@@ -100,6 +104,36 @@ export default function CreationsPage() {
       console.error("Error deleting creation:", error);
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const handlePublishCreation = async (creation) => {
+    if (!canDeleteCreation(creation) || publishingId) return;
+
+    try {
+      setPublishingId(creation.id);
+      const res = await fetch("/api/creations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: creation.id,
+          action: creation.publishedAt ? "unpublish" : "publish",
+        }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.error || "Publish failed.");
+
+      const updatedCreation = { ...creation, ...data };
+      setCreations((items) =>
+        items.map((item) => (item.id === creation.id ? updatedCreation : item)),
+      );
+      setSelectedImage(updatedCreation);
+    } catch (error) {
+      console.error("Error publishing creation:", error);
+      setLoadError(error.message);
+    } finally {
+      setPublishingId(null);
     }
   };
 
@@ -194,6 +228,12 @@ export default function CreationsPage() {
                       )}
                     </button>
                   )}
+                  {item.publishedAt && (
+                    <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full border border-white/10 bg-black/60 px-2.5 py-1.5 text-[9px] font-semibold uppercase tracking-wider text-white backdrop-blur-xl">
+                      <FaGlobe className="text-primary-400" />
+                      Published
+                    </div>
+                  )}
                   {item.status === "completed" ? (
                     <video
                       src={getCreationVideoUrl(item)}
@@ -224,6 +264,12 @@ export default function CreationsPage() {
                       <span className="text-[9px] font-semibold text-primary-400 uppercase tracking-widest">
                         {item.aspectRatio}
                       </span>
+                      {item.publishedAt && (
+                        <span className="ml-auto mr-2 flex items-center gap-1 text-[9px] text-white/80">
+                          <FaHeart className="text-pink-400" />
+                          {item.likeCount || 0}
+                        </span>
+                      )}
                       <div className="w-8 h-8 rounded-lg bg-glass-hover border border-glass-border flex items-center justify-center text-white">
                         <FaExpandAlt className="text-[10px]" />
                       </div>
@@ -391,7 +437,23 @@ export default function CreationsPage() {
                   </div>
                 </div>
 
-                <div className="pt-12">
+                <div className="grid gap-2 pt-12">
+                  {canDeleteCreation(selectedImage) && selectedImage.status === "completed" && (
+                    <button
+                      onClick={() => handlePublishCreation(selectedImage)}
+                      disabled={publishingId === selectedImage.id}
+                      className="w-full py-3 rounded-lg border border-primary-400/30 bg-primary-500/15 text-primary-200 font-bold tracking-wider uppercase text-xs flex items-center justify-center gap-3 transition-all hover:bg-primary-500/25 disabled:opacity-50"
+                    >
+                      {publishingId === selectedImage.id ? (
+                        <div className="w-3 h-3 border-2 border-primary-200/30 border-t-primary-200 rounded-full animate-spin" />
+                      ) : selectedImage.publishedAt ? (
+                        <FaLock size={14} />
+                      ) : (
+                        <FaGlobe size={14} />
+                      )}
+                      {selectedImage.publishedAt ? "Remove from Community" : "Publish to Community"}
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       if (selectedImage.status !== "completed") return;

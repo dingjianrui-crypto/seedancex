@@ -42,6 +42,8 @@ export const StorageService = {
       body,
       contentType,
       multipart: true,
+      addRandomSuffix: false,
+      allowOverwrite: true,
     });
   },
 };

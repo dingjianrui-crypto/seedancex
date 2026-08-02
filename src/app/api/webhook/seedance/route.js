@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { start } from "workflow/api";
 import { prisma } from "@/lib/prisma";
 import { getSeedanceCreditCost } from "@/lib/seedance-pricing";
+import { persistGeneratedVideoWorkflow } from "@/workflows/persist-generated-video";
 import {
   getCreditProfitFactor,
   getSeedancePricingMode,
 } from "@/lib/server/credit-pricing";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 function getRequestId(data) {
   return data.id || data.request_id || data.requestId;
@@ -116,6 +119,11 @@ async function completeCreationAndReconcile(creation, videoUrl, totalTokens) {
   });
 }
 
+async function queueVideoPersistence(creationId) {
+  const run = await start(persistGeneratedVideoWorkflow, [creationId]);
+  return run.runId;
+}
+
 export async function POST(req) {
   try {
     const data = await req.json();
@@ -147,7 +155,23 @@ export async function POST(req) {
     }
 
     if (creation.status === "completed") {
-      return NextResponse.json({ success: true, duplicate: true });
+      if (creation.savedUrl || !creation.videoUrl) {
+        return NextResponse.json({
+          success: true,
+          duplicate: true,
+          persisted: Boolean(creation.savedUrl),
+          videoUrl: creation.videoUrl,
+        });
+      }
+
+      const persistenceRunId = await queueVideoPersistence(creation.id);
+      return NextResponse.json({
+        success: true,
+        duplicate: true,
+        persisted: false,
+        persistenceRunId,
+        videoUrl: creation.videoUrl,
+      });
     }
 
     const errorMessage = getErrorMessage(data);
@@ -194,10 +218,13 @@ export async function POST(req) {
       sourceVideoUrl,
       totalTokens,
     );
+    const persistenceRunId = await queueVideoPersistence(creation.id);
 
     return NextResponse.json({
       success: true,
       duplicate: !completed,
+      persisted: false,
+      persistenceRunId,
       videoUrl: sourceVideoUrl,
     });
   } catch (error) {

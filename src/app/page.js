@@ -18,6 +18,7 @@ import { FiDownload } from "react-icons/fi";
 import { motion, AnimatePresence } from "framer-motion";
 import { downloadMedia } from "@/lib/utils";
 import { ManagedAssetPicker } from "@/components/saas/ManagedAssetPicker";
+import { FeaturedCreations } from "@/components/creations/FeaturedCreations";
 import {
   DEFAULT_CREDIT_PROFIT_FACTOR,
   DEFAULT_SEEDANCE_PRICING_MODE,
@@ -1331,6 +1332,7 @@ export default function Home() {
             </div>
           </div>
         </section>
+        <FeaturedCreations />
       </main>
       {hasAssetsAccess && (
         <ManagedAssetPicker

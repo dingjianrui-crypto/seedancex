@@ -2,10 +2,18 @@ import { put } from "@vercel/blob";
 import config from "@/lib/config";
 
 export const vercelBlobStorage = {
-  async upload({ pathname, body, contentType, multipart = false }) {
+  async upload({
+    pathname,
+    body,
+    contentType,
+    multipart = false,
+    addRandomSuffix = true,
+    allowOverwrite = false,
+  }) {
     const options = {
       access: "public",
-      addRandomSuffix: true,
+      addRandomSuffix,
+      allowOverwrite,
       contentType,
       multipart,
     };

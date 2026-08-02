@@ -34,16 +34,17 @@ model Session {
 }
 
 model User {
-  id            String     @id @default(cuid())
+  id            String         @id @default(cuid())
   name          String?
-  email         String?    @unique
+  email         String?        @unique
   emailVerified DateTime?
   image         String?
-  credits       Int        @default(10)
-  creditTier    String     @default("basic")
+  credits       Int            @default(10)
+  creditTier    String         @default("basic")
   accounts      Account[]
   assets        Asset[]
   creations     Creation[]
+  creationLikes CreationLike[]
   payments      Payment[]
   sessions      Session[]
 }
@@ -95,29 +96,45 @@ model Asset {
 }
 
 model Creation {
-  id                 String    @id @default(cuid())
+  id                 String         @id @default(cuid())
   prompt             String
   savedUrl           String?
   videoUrl           String?
   aspectRatio        String?
   resolution         String?
-  createdAt          DateTime  @default(now())
+  createdAt          DateTime       @default(now())
+  publishedAt        DateTime?
   userId             String
   error              String?
-  requestId          String?   @unique
-  status             String    @default("processing")
-  creditCost         Int       @default(0)
-  estimatedCredit    Int       @default(0)
+  requestId          String?        @unique
+  status             String         @default("processing")
+  creditCost         Int            @default(0)
+  estimatedCredit    Int            @default(0)
   totalTokens        Int?
-  creditTierSnapshot String    @default("basic")
-  prioritySnapshot   Int       @default(0)
+  creditTierSnapshot String         @default("basic")
+  prioritySnapshot   Int            @default(0)
   refundedAt         DateTime?
   duration           Int?
   quality            String?
   audioFiles         String[]
   videoFiles         String[]
   inputImages        String[]
-  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes              CreationLike[]
+
+  @@index([publishedAt, createdAt])
+}
+
+model CreationLike {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  userId     String
+  creationId String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  creation   Creation @relation(fields: [creationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, creationId])
+  @@index([creationId, createdAt])
 }
 
 model VerificationToken {
