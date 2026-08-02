@@ -25,6 +25,7 @@ export function VideoLightbox({
   onChange,
   canPublish = false,
   showAuthor = true,
+  showDownload = true,
   showReferenceImages = true,
 }) {
   const [pendingAction, setPendingAction] = useState(null);
@@ -205,18 +206,20 @@ export function VideoLightbox({
                 </button>
               )}
 
-              <button
-                onClick={handleDownload}
-                disabled={!isCompleted || downloading}
-                className="flex items-center justify-center gap-2 rounded-xl bg-[linear-gradient(135deg,var(--secondary-500),var(--primary-500))] px-4 py-3 text-xs font-semibold text-slate-950 transition-all hover:brightness-110 disabled:opacity-50"
-              >
-                {downloading ? (
-                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-950/30 border-t-slate-950" />
-                ) : (
-                  <FiDownload />
-                )}
-                {downloading ? "Preparing download" : "Download video"}
-              </button>
+              {showDownload && (
+                <button
+                  onClick={handleDownload}
+                  disabled={!isCompleted || downloading}
+                  className="flex items-center justify-center gap-2 rounded-xl bg-[linear-gradient(135deg,var(--secondary-500),var(--primary-500))] px-4 py-3 text-xs font-semibold text-slate-950 transition-all hover:brightness-110 disabled:opacity-50"
+                >
+                  {downloading ? (
+                    <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-950/30 border-t-slate-950" />
+                  ) : (
+                    <FiDownload />
+                  )}
+                  {downloading ? "Preparing download" : "Download video"}
+                </button>
+              )}
             </div>
           </aside>
 

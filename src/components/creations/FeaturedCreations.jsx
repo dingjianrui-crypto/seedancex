@@ -205,6 +205,7 @@ export function FeaturedCreations() {
         onClose={() => setSelectedCreation(null)}
         onChange={replaceCreation}
         showAuthor={false}
+        showDownload={false}
         showReferenceImages={false}
       />
     </section>
