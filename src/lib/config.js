@@ -33,6 +33,8 @@ const config = {
       apiKey: process.env.ARK_API_KEY || process.env.SEEDANCE_V2_API_KEY,
       endpoint: process.env.SEEDANCE_ENDPOINT,
       models: {
+        "seedance-2.5":
+          process.env.SEEDANCE_2_5_MODEL || "doubao-seedance-2-5-260628",
         "seedance-2.0":
           process.env.SEEDANCE_2_0_MODEL || "doubao-seedance-2-0-260128",
         "seedance-2.0-fast":

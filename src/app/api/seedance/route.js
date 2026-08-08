@@ -27,13 +27,6 @@ export async function POST(req) {
       audio_files,
     } = body;
 
-    if (!prompt) {
-      return NextResponse.json(
-        { error: "Prompt is required" },
-        { status: 400 },
-      );
-    }
-
     const result = await AIService.generate(session.user.id, {
       prompt,
       mode,
@@ -66,7 +59,12 @@ export async function POST(req) {
     if (
       error.message === "Unsupported resolution" ||
       error.message === "Unsupported Seedance model" ||
-      error.message.includes("is not supported by")
+      error.message.includes("is not supported by") ||
+      error.message.includes("requires") ||
+      error.message.includes("supports up to") ||
+      error.message.includes("does not support") ||
+      error.message.startsWith("Duration must") ||
+      error.message.startsWith("Prompt is required")
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

@@ -8,14 +8,12 @@ import {
 } from "@/lib/server/billing-tiers";
 import {
   SEEDANCE_HIGH_RESOLUTIONS,
-  SEEDANCE_RESOLUTION_OPTIONS,
   getEstimatedSeedanceCreditCost,
+  getSeedancePriceQuote,
   isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
-import {
-  getCreditProfitFactor,
-  getSeedancePricingMode,
-} from "@/lib/server/credit-pricing";
+import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
+import { getSeedanceModelCapabilities } from "@/lib/seedance-models";
 
 /**
  * Service to manage AI generations and interactions.
@@ -24,8 +22,6 @@ import {
  * Service to manage AI generations and interactions.
  */
 export const AIService = {
-  aspectRatios: new Set(["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"]),
-  resolutions: new Set(SEEDANCE_RESOLUTION_OPTIONS),
   generationModes: new Set([
     "text-to-video",
     "image-to-video",
@@ -48,7 +44,7 @@ export const AIService = {
       });
     }
 
-    images_list.slice(0, 9).forEach((url, index) => {
+    images_list.forEach((url, index) => {
       content.push({
         type: "image_url",
         image_url: { url },
@@ -61,7 +57,7 @@ export const AIService = {
       });
     });
 
-    video_files.slice(0, 3).forEach((url) => {
+    video_files.forEach((url) => {
       content.push({
         type: "video_url",
         video_url: { url },
@@ -69,7 +65,7 @@ export const AIService = {
       });
     });
 
-    audio_files.slice(0, 3).forEach((url) => {
+    audio_files.forEach((url) => {
       content.push({
         type: "audio_url",
         audio_url: { url },
@@ -100,17 +96,25 @@ export const AIService = {
     const durationSeconds = parseInt(duration);
     const seedValue =
       typeof seed === "string" && seed.trim() === "" ? NaN : Number(seed);
-    const modelKey = model || "seedance-2.0";
+    const modelKey = model || "seedance-2.5";
     const generationMode = mode || "reference-to-video";
+    const requestedImages = Array.isArray(images_list) ? images_list : [];
+    const requestedVideos = Array.isArray(video_files) ? video_files : [];
+    const requestedAudio = Array.isArray(audio_files) ? audio_files : [];
+    const capabilities = getSeedanceModelCapabilities(modelKey);
+    const normalizedPrompt = String(prompt || "").trim();
 
-    if (!this.aspectRatios.has(aspect_ratio)) {
-      throw new Error("Unsupported aspect ratio");
-    }
-    if (!this.resolutions.has(resolution)) {
-      throw new Error("Unsupported resolution");
-    }
     if (!this.generationModes.has(generationMode)) {
       throw new Error("Unsupported generation mode");
+    }
+    if (!capabilities || !config.ai.seedance.models[modelKey]) {
+      throw new Error("Unsupported Seedance model");
+    }
+    if (!capabilities.aspectRatios.includes(aspect_ratio)) {
+      throw new Error(`${aspect_ratio} is not supported by ${modelKey}`);
+    }
+    if (!capabilities.resolutions.includes(resolution)) {
+      throw new Error(`${resolution} is not supported by ${modelKey}`);
     }
     if (!Number.isInteger(seedValue)) {
       throw new Error("Seed must be an integer");
@@ -123,26 +127,56 @@ export const AIService = {
     }
     if (
       generationMode === "image-to-video" &&
-      (images_list.length < 1 || images_list.length > 2)
+      (requestedImages.length < 1 || requestedImages.length > 2)
     ) {
       throw new Error("Image to Video requires one or two images");
     }
+    if (generationMode === "text-to-video" && !normalizedPrompt) {
+      throw new Error("Prompt is required for Text to Video");
+    }
+    if (generationMode === "reference-to-video") {
+      const { referenceLimits } = capabilities;
+      if (
+        requestedImages.length > referenceLimits.image ||
+        requestedVideos.length > referenceLimits.video ||
+        requestedAudio.length > referenceLimits.audio
+      ) {
+        throw new Error(
+          `${modelKey} supports up to ${referenceLimits.image} images, ${referenceLimits.video} videos, and ${referenceLimits.audio} audio files`,
+        );
+      }
+      if (
+        requestedImages.length +
+          requestedVideos.length +
+          requestedAudio.length ===
+        0
+      ) {
+        throw new Error("Reference to Video requires at least one reference");
+      }
+      if (
+        !capabilities.supportsAudioOnly &&
+        requestedAudio.length > 0 &&
+        requestedImages.length === 0 &&
+        requestedVideos.length === 0
+      ) {
+        throw new Error(`${modelKey} does not support audio-only references`);
+      }
+    }
     if (
       !Number.isInteger(durationSeconds) ||
-      durationSeconds < 4 ||
-      durationSeconds > 15
+      durationSeconds < capabilities.duration.min ||
+      durationSeconds > capabilities.duration.max
     ) {
-      throw new Error("Duration must be between 4 and 15 seconds");
+      throw new Error(
+        `Duration must be between ${capabilities.duration.min} and ${capabilities.duration.max} seconds for ${modelKey}`,
+      );
     }
-    if (!config.ai.seedance.models[modelKey]) {
-      throw new Error("Unsupported Seedance model");
-    }
-    const seedancePricingMode = getSeedancePricingMode();
+    const pricingConfig = await getSeedancePricingConfiguration();
     if (
       !isSeedanceResolutionSupported({
         model: modelKey,
         resolution,
-        pricingMode: seedancePricingMode,
+        pricingConfig,
       })
     ) {
       throw new Error(`${resolution} is not supported by ${modelKey}`);
@@ -165,21 +199,24 @@ export const AIService = {
     if (!endpoint) throw new Error("SEEDANCE_ENDPOINT is not configured");
     const seedanceModel = config.ai.seedance.models[modelKey];
     const selectedImages =
-      generationMode === "text-to-video"
-        ? []
-        : images_list.slice(0, generationMode === "image-to-video" ? 2 : 9);
+      generationMode === "text-to-video" ? [] : requestedImages;
     const selectedVideos =
-      generationMode === "reference-to-video" ? video_files.slice(0, 3) : [];
+      generationMode === "reference-to-video" ? requestedVideos : [];
     const selectedAudio =
-      generationMode === "reference-to-video" ? audio_files.slice(0, 3) : [];
+      generationMode === "reference-to-video" ? requestedAudio : [];
+    const priceQuote = getSeedancePriceQuote({
+      model: modelKey,
+      resolution,
+      hasVideoInput: selectedVideos.length > 0,
+      pricingConfig,
+    });
     const estimatedCredit = getEstimatedSeedanceCreditCost({
       duration: durationSeconds,
       resolution,
       aspectRatio: aspect_ratio,
       model: modelKey,
       hasVideoInput: selectedVideos.length > 0,
-      profitFactor: getCreditProfitFactor(),
-      pricingMode: seedancePricingMode,
+      pricingConfig,
     });
     const [images, videos, audio] = await Promise.all([
       AssetService.resolveGenerationReferences({
@@ -208,7 +245,7 @@ export const AIService = {
     const payload = {
       model: seedanceModel,
       content: this.buildContent({
-        prompt,
+        prompt: normalizedPrompt,
         mode: generationMode,
         images_list: images.map((reference) => reference.generationUrl),
         video_files: videos.map((reference) => reference.generationUrl),
@@ -257,7 +294,7 @@ export const AIService = {
         await creationModel.create({
           data: {
             userId,
-            prompt,
+            prompt: normalizedPrompt,
             aspectRatio: aspect_ratio,
             resolution,
             duration: durationSeconds,
@@ -270,6 +307,11 @@ export const AIService = {
             estimatedCredit,
             creditTierSnapshot: creditTier.id,
             prioritySnapshot: priority,
+            pricingModeSnapshot: priceQuote.pricingMode,
+            unitPriceSnapshot: priceQuote.unitPrice,
+            unitPriceUsdSnapshot: priceQuote.effectiveUnitPriceUsd,
+            profitPercentSnapshot: priceQuote.profitPercent,
+            discountPercentSnapshot: priceQuote.discountPercent,
           },
         });
       }

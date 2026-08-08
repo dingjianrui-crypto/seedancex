@@ -24,12 +24,15 @@ export function Navbar() {
   const pathname = usePathname();
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const isAdmin =
+    session?.user?.email?.trim().toLowerCase() === "dingjianrui@gmail.com";
 
   const navLinks = [
     { name: "Generation", href: "/" },
     { name: "Gallery", href: "/creations" },
     { name: "Assets", href: "/assets" },
     { name: "Pricing", href: "/pricing" },
+    ...(isAdmin ? [{ name: "Admin", href: "/admin" }] : []),
   ];
 
   return (

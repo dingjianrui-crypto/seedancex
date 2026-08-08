@@ -1,6 +1,6 @@
-# 🚀 Seedance v2.0 Generator — High-Octane AI Video Workspace
+# 🚀 Seedance Generator — High-Octane AI Video Workspace
 
-> **A beautifully designed, fully-integrated AI video playground.** Built with Next.js, this open-source template serves as a complete, self-contained SaaS boilerplate for generating, editing, and managing high-quality AI videos fueled by the Seedance v2.0 engine.
+> **A beautifully designed, fully-integrated AI video playground.** Built with Next.js, this open-source template generates, edits, and manages high-quality AI videos with Seedance 2.5 and Seedance 2.0.
 
 ## 🌐 Live Manifestation
 
@@ -10,9 +10,9 @@ Sign in with Google to explore the Generation Studio, Edit Mode, and Credit Tier
 
 ---
 
-Seedance v2.0 Generator is not just another wrapper — it's a production-ready, highly-optimized AI web application. Out of the box, it seamlessly manages User Authentication, Credits & Billing, Image Persistence, and asynchronous AI video generation polling using a sleek Next.js (App Router) architecture. It empowers you to build professional-grade AI workflows with built-in mobile optimization, making it the perfect starting point for your next AI SaaS.
+Seedance Generator is not just another wrapper — it's a production-ready, highly-optimized AI web application. Out of the box, it seamlessly manages User Authentication, Credits & Billing, Image Persistence, and asynchronous AI video generation polling using a sleek Next.js (App Router) architecture. It empowers you to build professional-grade AI workflows with built-in mobile optimization, making it the perfect starting point for your next AI SaaS.
 
-**Why use Seedance v2.0 Generator?**
+**Why use Seedance Generator?**
 
 - **Production-Ready SaaS** — Complete with Google OAuth and Stripe Checkout workflows built-in.
 - **Advanced Video Studio** — Seamlessly toggle between prompt-based Text-to-Video generation and Multi-Image Reference editing.
@@ -23,7 +23,8 @@ Seedance v2.0 Generator is not just another wrapper — it's a production-ready,
 ## ✨ Core Features
 
 - **Kinetic Video Studio** — Generate stunning visuals with text prompts. Includes options for advanced `Aspect Ratio` tuning, tiered resolutions from 480p through 4k, and model-aware credit costs.
-- **Multi-Image Reference Mode** — Transition smoothly to editing. Upload local images or add up to 9 external image URLs to use as visual reference nodes.
+- **Multimodal Reference Mode** — Seedance 2.5 supports up to 30 images, 10 videos, and 10 audio references, including audio-only generation and output durations up to 30 seconds.
+- **Database-Backed Pricing Administration** — The protected `/admin` console controls RMB/USD prices, the USD-to-RMB rate, and per-model profit and discount percentages without redeployment.
 - **My Creations Archive** — A dedicated history vault for logged-in users. Displays past generations securely fetched from the database, viewable in a detailed inspector modal with 1-click downloads.
 - **Credit Tiers & Billing** — Complete Stripe integration. Start users off with a seed balance, map generations to credit deductions, and seamlessly route them to an interactive pricing page.
 - **Minimal & Dynamic UI** — Built on Tailwind CSS and Framer Motion, ensuring every state transition, loading spinner, and dropdown elegantly guides the user.
@@ -65,11 +66,10 @@ Add variables under **Vercel → Project → Settings → Environment Variables*
 | | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret. |
 | **Seedance** | `ARK_API_KEY` | Volcengine/BytePlus API key. |
 | | `SEEDANCE_ENDPOINT` | Seedance API endpoint for the selected provider. |
+| | `SEEDANCE_2_5_MODEL` | Seedance 2.5 model ID; defaults to `doubao-seedance-2-5-260628`. |
 | | `SEEDANCE_2_0_MODEL` | Standard Seedance model ID. |
 | | `SEEDANCE_2_0_FAST_MODEL` | Fast Seedance model ID. |
 | | `SEEDANCE_2_0_MINI_MODEL` | Mini Seedance model ID. |
-| | `SEEDANCE_PRICING_MODE` | `RMB` or `USD`; defaults to `RMB`. |
-| | `CREDIT_PROFIT_FACTOR` | Credit multiplier; defaults to `1.2`. |
 | | `WEBHOOK_URL` | Public application webhook URL when the provider requires one. |
 | **Vercel Blob** | `BLOB_READ_WRITE_TOKEN` | Read/write token for generated and uploaded media. Vercel may add this automatically when Blob is connected. |
 | **Volcengine assets** | `VOLCENGINE_ACCESS_KEY_ID` | Access key for the managed asset library. |
@@ -105,64 +105,18 @@ Production and Preview use isolated Workflow environments. Each environment must
 
 Workflow retries video transfers and safe Volcengine asset operations up to eight times. `CreateAsset` retries are deliberately limited to connection failures that prove the request was not sent, plus explicit rate limits, because the provider does not document an idempotency key for this operation; read-only status checks also retry response timeouts and server errors. Volcengine calls use exponential backoff, a 30-second connection timeout, and a 120-second total request timeout. The asset routes set `maxDuration = 300`, while Workflow-generated step functions use `maxDuration: "max"`; the effective ceiling is determined by the Vercel plan. View run state and retry failures in the project's **Workflow** dashboard. See [Vercel Workflow](https://vercel.com/docs/workflows), [Vercel Blob client uploads](https://vercel.com/docs/vercel-blob/client-upload), and [Vercel Function duration](https://vercel.com/docs/functions/configuring-functions/duration).
 
-### 3. Initialize or synchronize the database before deploying
+### 3. Apply the committed database migrations
 
-#### Current repository workflow: Prisma schema sync
+This repository contains a committed Prisma baseline and subsequent migrations. For schema changes, generate and review a migration against the development database, then commit both the schema and migration:
 
-This repository currently does not contain a committed `prisma/migrations` history, and `.gitignore` excludes that directory. Therefore, `prisma migrate deploy` is **not** the correct first command for an existing database; it will fail with Prisma error `P3005` when the database already contains tables.
-
-For the first deployment, link the Vercel project and synchronize the schema once from a trusted administrator machine:
-
-```bash
-npm install --global vercel
-vercel link
-vercel env run -e production -- npx prisma db push
-```
-
-Then confirm that the database and `prisma/schema.prisma` have no differences:
-
-```bash
-vercel env run -e production -- \
-  npx prisma migrate diff \
-  --from-config-datasource \
-  --to-schema prisma/schema.prisma \
-  --exit-code
-```
-
-The verification exits with code `0` when the schemas match and code `2` when differences remain.
-
-Review every schema change before running `db push` against Production. Never add `--accept-data-loss` to an automated command. Prisma recommends `db push` for schema prototyping rather than long-term production migration management, so adopt the migration workflow below as the project matures.
-
-#### Recommended long-term workflow: committed Prisma migrations
-
-For an existing production database, first verify that it matches `prisma/schema.prisma`, then [baseline the database](https://www.prisma.io/docs/orm/prisma-migrate/workflows/baselining):
-
-1. Remove `/prisma/migrations` from `.gitignore`.
-2. Create and review the baseline SQL:
-
-   ```bash
-   mkdir -p prisma/migrations/0_init
-   npx prisma migrate diff \
-     --from-empty \
-     --to-schema prisma/schema.prisma \
-     --script > prisma/migrations/0_init/migration.sql
-   ```
-
-3. Mark only that baseline as already applied to the existing Production database:
-
-   ```bash
-   vercel env run -e production -- \
-     npx prisma migrate resolve --applied 0_init
-   ```
-
-4. Commit the baseline. For later schema changes, create migrations against a development database and commit them:
+1. Generate the development migration:
 
    ```bash
    npx prisma migrate dev --name describe_the_change
    git add prisma/schema.prisma prisma/migrations
    ```
 
-5. Apply committed migrations in a CI release job before the Vercel Production deployment:
+2. Apply committed migrations to Production before the new application code runs:
 
    ```bash
    npx prisma migrate deploy
@@ -170,13 +124,15 @@ For an existing production database, first verify that it matches `prisma/schema
 
 Prisma recommends running `migrate deploy` from CI/CD with the migration directory in source control. See [Deploying database changes with Prisma Migrate](https://docs.prisma.io/docs/orm/prisma-client/deployment/deploy-database-changes-with-prisma-migrate).
 
-If every Vercel environment has its **own** database and committed migration history, the Vercel Build Command can instead be:
+If every Vercel environment has its **own** database, configure the Vercel Build Command as:
 
 ```bash
 npx prisma migrate deploy && npm run build
 ```
 
-Do not use that command when Preview deployments share the Production database: concurrent preview builds could attempt to migrate Production. A dedicated migration CI job is safer.
+Do not use that command when Preview deployments share the Production database. In that topology, run `npx prisma migrate deploy` once in a dedicated Production release job and leave the Vercel Build Command as `npm run build`.
+
+The `20260808120000_add_admin_pricing` migration seeds the RMB/USD price tables, sets every model's profit and discount percentages to zero, and adds immutable pricing snapshots to generations. After deployment, sign in as `dingjianrui@gmail.com` and open `/admin` to manage prices.
 
 ### 4. Deploy and verify
 
@@ -218,9 +174,8 @@ npm ci
 cp .env.example .env
 # Open .env and insert your specific keys.
 
-# 4. Initialize the development database schema
-npx prisma generate
-npx prisma db push
+# 4. Apply the committed migrations to the development database
+npx prisma migrate deploy
 
 # 5. Start the Development Server
 npm run dev
@@ -230,4 +185,4 @@ The graphical console should now be heavily responsive on `http://localhost:3000
 
 ---
 
-_Seedance v2.0 Generator: A modular, mobile-ready, production-grade AI video workspace built for creators and builders._
+_Seedance Generator: A modular, mobile-ready, production-grade AI video workspace built for creators and builders._

@@ -96,33 +96,70 @@ model Asset {
 }
 
 model Creation {
-  id                 String         @id @default(cuid())
-  prompt             String
-  savedUrl           String?
-  videoUrl           String?
-  aspectRatio        String?
-  resolution         String?
-  createdAt          DateTime       @default(now())
-  publishedAt        DateTime?
-  userId             String
-  error              String?
-  requestId          String?        @unique
-  status             String         @default("processing")
-  creditCost         Int            @default(0)
-  estimatedCredit    Int            @default(0)
-  totalTokens        Int?
-  creditTierSnapshot String         @default("basic")
-  prioritySnapshot   Int            @default(0)
-  refundedAt         DateTime?
-  duration           Int?
-  quality            String?
-  audioFiles         String[]
-  videoFiles         String[]
-  inputImages        String[]
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  likes              CreationLike[]
+  id                      String         @id @default(cuid())
+  prompt                  String
+  savedUrl                String?
+  videoUrl                String?
+  aspectRatio             String?
+  resolution              String?
+  createdAt               DateTime       @default(now())
+  publishedAt             DateTime?
+  userId                  String
+  error                   String?
+  requestId               String?        @unique
+  status                  String         @default("processing")
+  creditCost              Int            @default(0)
+  estimatedCredit         Int            @default(0)
+  totalTokens             Int?
+  creditTierSnapshot      String         @default("basic")
+  prioritySnapshot        Int            @default(0)
+  refundedAt              DateTime?
+  duration                Int?
+  quality                 String?
+  pricingModeSnapshot     String?
+  unitPriceSnapshot       Float?
+  unitPriceUsdSnapshot    Float?
+  profitPercentSnapshot   Float?
+  discountPercentSnapshot Float?
+  audioFiles              String[]
+  videoFiles              String[]
+  inputImages             String[]
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes                   CreationLike[]
 
   @@index([publishedAt, createdAt])
+}
+
+model PricingConfiguration {
+  id             String   @id @default("default")
+  pricingMode    String   @default("RMB")
+  rmbPerUsd      Decimal  @default(6.77) @db.Decimal(12, 6)
+  updatedByEmail String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model SeedanceModelPricing {
+  modelKey        String          @id
+  profitPercent   Decimal         @default(0) @db.Decimal(8, 4)
+  discountPercent Decimal         @default(0) @db.Decimal(8, 4)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  prices          SeedancePrice[]
+}
+
+model SeedancePrice {
+  modelKey        String
+  pricingMode     String
+  resolution      String
+  inputType       String
+  pricePerMillion Decimal              @db.Decimal(18, 6)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  modelPricing    SeedanceModelPricing @relation(fields: [modelKey], references: [modelKey], onDelete: Cascade)
+
+  @@id([modelKey, pricingMode, resolution, inputType])
+  @@index([pricingMode, modelKey])
 }
 
 model CreationLike {

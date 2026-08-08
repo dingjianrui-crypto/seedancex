@@ -20,14 +20,17 @@ import { downloadMedia } from "@/lib/utils";
 import { ManagedAssetPicker } from "@/components/saas/ManagedAssetPicker";
 import { FeaturedCreations } from "@/components/creations/FeaturedCreations";
 import {
-  DEFAULT_CREDIT_PROFIT_FACTOR,
-  DEFAULT_SEEDANCE_PRICING_MODE,
+  DEFAULT_SEEDANCE_PRICING_CONFIG,
   SEEDANCE_HIGH_RESOLUTIONS,
   SEEDANCE_MODEL_OPTIONS,
   SEEDANCE_RESOLUTION_OPTIONS,
   getEstimatedSeedanceCreditCost,
   isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
+import {
+  getSeedanceDurationOptions,
+  getSeedanceModelCapabilities,
+} from "@/lib/seedance-models";
 import { hasPremiumAssetsAccess } from "@/lib/premium-assets";
 
 const ASPECT_RATIOS = [
@@ -37,6 +40,8 @@ const ASPECT_RATIOS = [
   { label: "16:9", value: "16:9" },
   { label: "9:16", value: "9:16" },
   { label: "21:9", value: "21:9" },
+  { label: "3:2", value: "3:2" },
+  { label: "2:3", value: "2:3" },
 ];
 
 const RESOLUTIONS = SEEDANCE_RESOLUTION_OPTIONS.map((resolution) => ({
@@ -44,14 +49,9 @@ const RESOLUTIONS = SEEDANCE_RESOLUTION_OPTIONS.map((resolution) => ({
   label: resolution,
 }));
 
-const DURATIONS = Array.from({ length: 12 }, (_, i) => ({
-  value: i + 4,
-  label: `${i + 4} Seconds`,
-}));
-
 const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
   value: model,
-  label: model,
+  label: getSeedanceModelCapabilities(model).label,
 }));
 const HIGH_RESOLUTIONS = new Set(SEEDANCE_HIGH_RESOLUTIONS);
 const IMAGE_TO_VIDEO_MAX_IMAGES = 2;
@@ -60,13 +60,13 @@ function canSelectResolutionForTier(resolution, creditTier) {
   return !HIGH_RESOLUTIONS.has(resolution) || creditTier !== "basic";
 }
 
-function getAvailableResolutionOptions(model, creditTier, pricingMode) {
+function getAvailableResolutionOptions(model, creditTier, pricingConfig) {
   return RESOLUTIONS.filter(
     (option) =>
       isSeedanceResolutionSupported({
         model,
         resolution: option.value,
-        pricingMode,
+        pricingConfig,
       }) && canSelectResolutionForTier(option.value, creditTier),
   );
 }
@@ -151,18 +151,24 @@ export default function Home() {
   const [seed, setSeed] = useState("-1");
   const [cameraFixed, setCameraFixed] = useState(false);
   const [generateAudio, setGenerateAudio] = useState(true);
-  const [creditProfitFactor, setCreditProfitFactor] = useState(
-    DEFAULT_CREDIT_PROFIT_FACTOR,
+  const [pricingConfig, setPricingConfig] = useState(
+    DEFAULT_SEEDANCE_PRICING_CONFIG,
   );
-  const [seedancePricingMode, setSeedancePricingMode] = useState(
-    DEFAULT_SEEDANCE_PRICING_MODE,
+  const modelCapabilities = getSeedanceModelCapabilities(model);
+  const referenceLimits = modelCapabilities.referenceLimits;
+  const durationOptions = getSeedanceDurationOptions(model).map((value) => ({
+    value,
+    label: `${value} Seconds`,
+  }));
+  const aspectRatioOptions = ASPECT_RATIOS.filter((option) =>
+    modelCapabilities.aspectRatios.includes(option.value),
   );
   const creditTier = session?.user?.creditTier || "basic";
   const hasAssetsAccess = hasPremiumAssetsAccess(creditTier);
   const availableResolutions = getAvailableResolutionOptions(
     model,
     creditTier,
-    seedancePricingMode,
+    pricingConfig,
   );
   const selectedResolutionAvailable = availableResolutions.some(
     (option) => option.value === resolution,
@@ -170,9 +176,9 @@ export default function Home() {
   const effectiveResolution = selectedResolutionAvailable
     ? resolution
     : availableResolutions[0]?.value || "720p";
-  const [imagesList, setImagesList] = useState([]); // Max 9 URLs for I2V/Reference
-  const [videoFiles, setVideoFiles] = useState([]); // Max 3 URLs for Reference
-  const [audioFiles, setAudioFiles] = useState([]); // Max 3 URLs for Reference
+  const [imagesList, setImagesList] = useState([]);
+  const [videoFiles, setVideoFiles] = useState([]);
+  const [audioFiles, setAudioFiles] = useState([]);
   const [referenceItems, setReferenceItems] = useState([]);
   const [assetPickerType, setAssetPickerType] = useState(null);
 
@@ -201,15 +207,8 @@ export default function Home() {
         });
         const data = await response.json();
 
-        if (
-          response.ok &&
-          Number.isFinite(data.creditProfitFactor) &&
-          data.creditProfitFactor > 0
-        ) {
-          setCreditProfitFactor(data.creditProfitFactor);
-        }
-        if (response.ok && data.seedancePricingMode) {
-          setSeedancePricingMode(data.seedancePricingMode);
+        if (response.ok && data.models && data.pricingMode) {
+          setPricingConfig(data);
         }
       } catch (pricingConfigError) {
         if (pricingConfigError.name !== "AbortError") {
@@ -326,13 +325,21 @@ export default function Home() {
       name: asset.name,
     };
     const imageLimit =
-      mode === "image-to-video" ? IMAGE_TO_VIDEO_MAX_IMAGES : 9;
+      mode === "image-to-video"
+        ? IMAGE_TO_VIDEO_MAX_IMAGES
+        : referenceLimits.image;
 
     if (type === "image" && imagesList.length < imageLimit) {
       setImagesList([...imagesList, reference]);
-    } else if (type === "video" && videoFiles.length < 3) {
+    } else if (
+      type === "video" &&
+      videoFiles.length < referenceLimits.video
+    ) {
       setVideoFiles([...videoFiles, reference]);
-    } else if (type === "audio" && audioFiles.length < 3) {
+    } else if (
+      type === "audio" &&
+      audioFiles.length < referenceLimits.audio
+    ) {
       setAudioFiles([...audioFiles, reference]);
     } else {
       setError(`The ${type} reference limit has been reached.`);
@@ -348,11 +355,17 @@ export default function Home() {
   };
 
   const addUploadedReference = (type, url) => {
-    if (type === "image" && imagesList.length < 9) {
+    if (type === "image" && imagesList.length < referenceLimits.image) {
       setImagesList([...imagesList, url]);
-    } else if (type === "video" && videoFiles.length < 3) {
+    } else if (
+      type === "video" &&
+      videoFiles.length < referenceLimits.video
+    ) {
       setVideoFiles([...videoFiles, url]);
-    } else if (type === "audio" && audioFiles.length < 3) {
+    } else if (
+      type === "audio" &&
+      audioFiles.length < referenceLimits.audio
+    ) {
       setAudioFiles([...audioFiles, url]);
     } else {
       setError(`The ${type} reference limit has been reached.`);
@@ -482,9 +495,9 @@ export default function Home() {
       return;
     }
     if (
-      (type === "image" && imagesList.length >= 9) ||
-      (type === "video" && videoFiles.length >= 3) ||
-      (type === "audio" && audioFiles.length >= 3)
+      (type === "image" && imagesList.length >= referenceLimits.image) ||
+      (type === "video" && videoFiles.length >= referenceLimits.video) ||
+      (type === "audio" && audioFiles.length >= referenceLimits.audio)
     ) {
       setError(`The ${type} reference limit has been reached.`);
       return;
@@ -524,6 +537,19 @@ export default function Home() {
       mode !== "reference-to-video"
     ) {
       setError("Please add at least one reference image.");
+      return;
+    }
+    if (mode === "reference-to-video" && !referencesWithinLimits) {
+      setError(
+        `${modelCapabilities.label} supports up to ${referenceLimits.image} images, ${referenceLimits.video} videos, and ${referenceLimits.audio} audio files.`,
+      );
+      return;
+    }
+    if (
+      mode === "reference-to-video" &&
+      !referenceCombinationSupported
+    ) {
+      setError(`${modelCapabilities.label} does not support audio-only input.`);
       return;
     }
 
@@ -601,16 +627,45 @@ export default function Home() {
 
   const handleModelChange = (nextModel) => {
     setModel(nextModel);
+    const nextCapabilities = getSeedanceModelCapabilities(nextModel);
+    const nextLimits = nextCapabilities.referenceLimits;
     const nextAvailableResolutions = getAvailableResolutionOptions(
       nextModel,
       creditTier,
-      seedancePricingMode,
+      pricingConfig,
     );
 
     if (
       !nextAvailableResolutions.some((option) => option.value === resolution)
     ) {
       setResolution(nextAvailableResolutions[0]?.value || "720p");
+    }
+    if (duration > nextCapabilities.duration.max) {
+      setDuration(nextCapabilities.duration.max);
+    }
+    if (duration < nextCapabilities.duration.min) {
+      setDuration(nextCapabilities.duration.min);
+    }
+    if (!nextCapabilities.aspectRatios.includes(aspectRatio)) {
+      setAspectRatio("16:9");
+    }
+    if (
+      imagesList.length > nextLimits.image ||
+      videoFiles.length > nextLimits.video ||
+      audioFiles.length > nextLimits.audio
+    ) {
+      setError(
+        `${nextCapabilities.label} allows ${nextLimits.image} images, ${nextLimits.video} videos, and ${nextLimits.audio} audio files. Remove the excess references before generating.`,
+      );
+    } else if (
+      !nextCapabilities.supportsAudioOnly &&
+      audioFiles.length > 0 &&
+      imagesList.length === 0 &&
+      videoFiles.length === 0
+    ) {
+      setError(`${nextCapabilities.label} does not support audio-only input.`);
+    } else {
+      setError(null);
     }
   };
 
@@ -620,18 +675,28 @@ export default function Home() {
     aspectRatio,
     model,
     hasVideoInput: mode === "reference-to-video" && videoFiles.length > 0,
-    profitFactor: creditProfitFactor,
-    pricingMode: seedancePricingMode,
+    pricingConfig,
   });
 
   const activeMode = MODES.find((m) => m.id === mode) || MODES[0];
   const referenceCount =
     imagesList.length + videoFiles.length + audioFiles.length;
+  const referencesWithinLimits =
+    imagesList.length <= referenceLimits.image &&
+    videoFiles.length <= referenceLimits.video &&
+    audioFiles.length <= referenceLimits.audio;
+  const referenceCombinationSupported =
+    modelCapabilities.supportsAudioOnly ||
+    imagesList.length > 0 ||
+    videoFiles.length > 0;
   const canGenerate =
     !loading &&
     ((mode === "text-to-video" && prompt.trim()) ||
       (mode === "image-to-video" && imagesList.length > 0) ||
-      (mode === "reference-to-video" && referenceCount > 0));
+      (mode === "reference-to-video" &&
+        referenceCount > 0 &&
+        referencesWithinLimits &&
+        referenceCombinationSupported));
 
   const renderImageReferences = (source, label) => {
     const references = getReferencesBySource(imagesList, source);
@@ -827,6 +892,64 @@ export default function Home() {
             </div>
           </motion.div>
         </section>
+
+        <motion.aside
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12 }}
+          className="overflow-hidden rounded-xl border border-primary-500/30 bg-[linear-gradient(110deg,rgba(163,245,29,0.14),rgba(0,245,160,0.08),rgba(8,18,8,0.78))] shadow-lg shadow-primary-500/10 backdrop-blur-2xl"
+          aria-label="Seedance model launch and discounts"
+        >
+          <div className="flex flex-col gap-4 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-500 text-slate-950 shadow-[0_0_24px_rgba(163,245,29,0.28)]">
+                <FaBolt />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-black uppercase tracking-[0.18em] text-primary-500">
+                    New model launched
+                  </span>
+                  <span className="rounded-full border border-primary-500/30 bg-primary-500/15 px-2 py-0.5 text-[9px] font-bold uppercase text-primary-500">
+                    Live now
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-bold text-foreground sm:text-base">
+                  Seedance 2.5 is now available in the generation studio.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[430px]">
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-black/20 px-4 py-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Seedance 2.0 Fast
+                  </p>
+                  <p className="mt-0.5 text-xs text-foreground">
+                    Limited-time saving
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-secondary-500 px-3 py-1 text-xs font-black text-slate-950">
+                  35% OFF
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-black/20 px-4 py-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                    Seedance 2.0 Mini
+                  </p>
+                  <p className="mt-0.5 text-xs text-foreground">
+                    Limited-time saving
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-primary-500 px-3 py-1 text-xs font-black text-slate-950">
+                  60% OFF
+                </span>
+              </div>
+            </div>
+          </div>
+        </motion.aside>
 
         <section className="grid flex-1 gap-6 lg:grid-cols-[minmax(360px,0.88fr)_minmax(0,1.12fr)]">
           {/* Left: Controls */}
@@ -1067,7 +1190,7 @@ export default function Home() {
                         Images
                       </label>
                       <span className="text-[10px] font-medium text-muted">
-                        {imagesList.length}/9
+                        {imagesList.length}/{referenceLimits.image}
                       </span>
                     </div>
                     {imagesList.length === 0 && (
@@ -1086,7 +1209,7 @@ export default function Home() {
                         Video Clips
                       </label>
                       <span className="text-[10px] font-medium text-muted">
-                        {videoFiles.length}/3
+                        {videoFiles.length}/{referenceLimits.video}
                       </span>
                     </div>
                     {videoFiles.length === 0 && (
@@ -1105,7 +1228,7 @@ export default function Home() {
                         Audio Clips
                       </label>
                       <span className="text-[10px] font-medium text-muted">
-                        {audioFiles.length}/3
+                        {audioFiles.length}/{referenceLimits.audio}
                       </span>
                     </div>
                     {audioFiles.length === 0 && (
@@ -1124,7 +1247,7 @@ export default function Home() {
                 <CustomSelect
                   label="Aspect Ratio"
                   value={aspectRatio}
-                  options={ASPECT_RATIOS}
+                  options={aspectRatioOptions}
                   onChange={setAspectRatio}
                 />
                 <CustomSelect
@@ -1136,7 +1259,7 @@ export default function Home() {
                 <CustomSelect
                   label="Duration"
                   value={duration}
-                  options={DURATIONS}
+                  options={durationOptions}
                   onChange={setDuration}
                 />
                 <CustomSelect

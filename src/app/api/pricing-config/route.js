@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
-import {
-  getCreditProfitFactor,
-  getSeedancePricingMode,
-} from "@/lib/server/credit-pricing";
+import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
 
-export function GET() {
+export async function GET() {
+  const pricingConfig = await getSeedancePricingConfiguration();
+  const { updatedByEmail: _updatedByEmail, ...publicPricingConfig } =
+    pricingConfig;
   return NextResponse.json(
-    {
-      creditProfitFactor: getCreditProfitFactor(),
-      seedancePricingMode: getSeedancePricingMode(),
-    },
+    publicPricingConfig,
     { headers: { "Cache-Control": "no-store" } },
   );
 }

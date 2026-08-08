@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { start } from "workflow/api";
 import { prisma } from "@/lib/prisma";
-import { getSeedanceCreditCost } from "@/lib/seedance-pricing";
-import { persistGeneratedVideoWorkflow } from "@/workflows/persist-generated-video";
 import {
-  getCreditProfitFactor,
-  getSeedancePricingMode,
-} from "@/lib/server/credit-pricing";
+  getSeedanceCreditCost,
+  getSeedancePriceQuote,
+} from "@/lib/seedance-pricing";
+import { persistGeneratedVideoWorkflow } from "@/workflows/persist-generated-video";
+import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -41,7 +41,8 @@ function getSourceVideoUrl(data) {
 }
 
 function getTotalTokens(data) {
-  const totalTokens = data.usage?.total_tokens;
+  const totalTokens =
+    data.usage?.completion_tokens ?? data.usage?.total_tokens;
   return Number.isInteger(totalTokens) && totalTokens >= 0 ? totalTokens : null;
 }
 
@@ -79,14 +80,22 @@ async function failCreationAndRefund(creation, error) {
 
 async function completeCreationAndReconcile(creation, videoUrl, totalTokens) {
   const model = creation.quality || "seedance-2.0";
+  let effectiveUnitPriceUsd = Number(creation.unitPriceUsdSnapshot);
+
+  if (!Number.isFinite(effectiveUnitPriceUsd)) {
+    const pricingConfig = await getSeedancePricingConfiguration();
+    effectiveUnitPriceUsd = getSeedancePriceQuote({
+      model,
+      resolution: creation.resolution,
+      hasVideoInput:
+        Array.isArray(creation.videoFiles) && creation.videoFiles.length > 0,
+      pricingConfig,
+    }).effectiveUnitPriceUsd;
+  }
+
   const creditCost = getSeedanceCreditCost({
     totalTokens,
-    model,
-    resolution: creation.resolution,
-    hasVideoInput:
-      Array.isArray(creation.videoFiles) && creation.videoFiles.length > 0,
-    profitFactor: getCreditProfitFactor(),
-    pricingMode: getSeedancePricingMode(),
+    effectiveUnitPriceUsd,
   });
 
   return prisma.$transaction(async (tx) => {
@@ -207,7 +216,7 @@ export async function POST(req) {
       return NextResponse.json(
         {
           error:
-            "Succeeded Seedance callback did not include valid usage.total_tokens.",
+            "Succeeded Seedance callback did not include valid usage.completion_tokens.",
         },
         { status: 400 },
       );
