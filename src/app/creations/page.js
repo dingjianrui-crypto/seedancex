@@ -27,6 +27,18 @@ async function requestCreations() {
   return data;
 }
 
+function getCreationRatioLabel(creation) {
+  return creation.aspectRatio === "adaptive" ? "Adaptive" : creation.aspectRatio;
+}
+
+function getCreationDurationLabel(creation) {
+  return creation.duration === -1
+    ? "Auto"
+    : creation.duration
+      ? `${creation.duration}s`
+      : "5s";
+}
+
 export default function CreationsPage() {
   const { data: session, status } = useSession();
   const router = useRouter();
@@ -262,7 +274,7 @@ export default function CreationsPage() {
                     </p>
                     <div className="flex items-center justify-between">
                       <span className="text-[9px] font-semibold text-primary-400 uppercase tracking-widest">
-                        {item.aspectRatio}
+                        {getCreationRatioLabel(item)}
                       </span>
                       {item.publishedAt && (
                         <span className="ml-auto mr-2 flex items-center gap-1 text-[9px] text-white/80">
@@ -351,7 +363,7 @@ export default function CreationsPage() {
                     <div className="grid grid-cols-2 gap-8">
                       <div className="space-y-1.5">
                         <div className="text-[9px] font-semibold text-muted uppercase tracking-widest">Ratio</div>
-                        <div className="text-xs text-foreground font-medium">{selectedImage.aspectRatio}</div>
+                        <div className="text-xs text-foreground font-medium">{getCreationRatioLabel(selectedImage)}</div>
                       </div>
                       <div className="space-y-1.5">
                         <div className="text-[9px] font-semibold text-muted uppercase tracking-widest">Resolution</div>
@@ -359,7 +371,7 @@ export default function CreationsPage() {
                       </div>
                       <div className="space-y-1.5">
                         <div className="text-[9px] font-semibold text-muted uppercase tracking-widest">Duration</div>
-                        <div className="text-xs text-foreground font-medium">{selectedImage.duration ? `${selectedImage.duration}s` : "5s"}</div>
+                        <div className="text-xs text-foreground font-medium">{getCreationDurationLabel(selectedImage)}</div>
                       </div>
                       <div className="space-y-1.5">
                         <div className="text-[9px] font-semibold text-muted uppercase tracking-widest">Model</div>

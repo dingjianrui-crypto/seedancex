@@ -58,9 +58,12 @@ export async function POST(req) {
     }
     if (
       error.message === "Unsupported resolution" ||
+      error.message === "Unsupported generation mode" ||
       error.message === "Unsupported Seedance model" ||
       error.message.includes("is not supported by") ||
       error.message.includes("requires") ||
+      error.message.includes("only accepts") ||
+      error.message.includes("exactly one") ||
       error.message.includes("supports up to") ||
       error.message.includes("does not support") ||
       error.message.startsWith("Duration must") ||

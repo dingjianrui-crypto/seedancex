@@ -3,6 +3,7 @@
 import { useSession, signIn } from "next-auth/react";
 import Image from "next/image";
 import { useState, useRef, useEffect } from "react";
+import { upload } from "@vercel/blob/client";
 import {
   FaBolt,
   FaMagic,
@@ -32,6 +33,11 @@ import {
   getSeedanceModelCapabilities,
 } from "@/lib/seedance-models";
 import { hasPremiumAssetsAccess } from "@/lib/premium-assets";
+import {
+  buildUserAssetPath,
+  getReferenceUploadType,
+  REFERENCE_UPLOAD_MAX_BYTES,
+} from "@/lib/assets/upload-rules";
 
 const ASPECT_RATIOS = [
   { label: "1:1", value: "1:1" },
@@ -55,6 +61,31 @@ const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
 }));
 const HIGH_RESOLUTIONS = new Set(SEEDANCE_HIGH_RESOLUTIONS);
 const IMAGE_TO_VIDEO_MAX_IMAGES = 2;
+const EDIT_VIDEO_MAX_FILES = 1;
+const EDIT_VIDEO_DURATION_MIN_SECONDS = 4;
+const EDIT_VIDEO_DURATION_MAX_SECONDS = 30;
+
+function formatUploadSize(bytes) {
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function getLocalVideoDuration(file) {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    const objectUrl = URL.createObjectURL(file);
+
+    video.preload = "metadata";
+    video.onloadedmetadata = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(video.duration);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(null);
+    };
+    video.src = objectUrl;
+  });
+}
 
 function canSelectResolutionForTier(resolution, creditTier) {
   return !HIGH_RESOLUTIONS.has(resolution) || creditTier !== "basic";
@@ -165,6 +196,7 @@ export default function Home() {
   );
   const creditTier = session?.user?.creditTier || "basic";
   const hasAssetsAccess = hasPremiumAssetsAccess(creditTier);
+  const isEditVideoMode = mode === "edit-video";
   const availableResolutions = getAvailableResolutionOptions(
     model,
     creditTier,
@@ -239,6 +271,12 @@ export default function Home() {
       label: "Reference",
       fullLabel: "Reference to Video",
       icon: FaSyncAlt,
+    },
+    {
+      id: "edit-video",
+      label: "Edit",
+      fullLabel: "Edit Video",
+      icon: FaVideo,
     },
   ];
 
@@ -324,17 +362,24 @@ export default function Home() {
       previewUrl: asset.previewUrl,
       name: asset.name,
     };
+    const isEditMode = mode === "edit-video";
     const imageLimit =
       mode === "image-to-video"
         ? IMAGE_TO_VIDEO_MAX_IMAGES
         : referenceLimits.image;
+    const videoLimit = isEditMode
+      ? EDIT_VIDEO_MAX_FILES
+      : referenceLimits.video;
+
+    if (isEditMode && type !== "video") {
+      setError("Edit Video accepts one video clip.");
+      setAssetPickerType(null);
+      return;
+    }
 
     if (type === "image" && imagesList.length < imageLimit) {
       setImagesList([...imagesList, reference]);
-    } else if (
-      type === "video" &&
-      videoFiles.length < referenceLimits.video
-    ) {
+    } else if (type === "video" && videoFiles.length < videoLimit) {
       setVideoFiles([...videoFiles, reference]);
     } else if (
       type === "audio" &&
@@ -355,12 +400,19 @@ export default function Home() {
   };
 
   const addUploadedReference = (type, url) => {
+    const isEditMode = mode === "edit-video";
+    const videoLimit = isEditMode
+      ? EDIT_VIDEO_MAX_FILES
+      : referenceLimits.video;
+
+    if (isEditMode && type !== "video") {
+      setError("Edit Video accepts one video clip.");
+      return false;
+    }
+
     if (type === "image" && imagesList.length < referenceLimits.image) {
       setImagesList([...imagesList, url]);
-    } else if (
-      type === "video" &&
-      videoFiles.length < referenceLimits.video
-    ) {
+    } else if (type === "video" && videoFiles.length < videoLimit) {
       setVideoFiles([...videoFiles, url]);
     } else if (
       type === "audio" &&
@@ -447,31 +499,55 @@ export default function Home() {
     });
   };
 
+  const uploadUserMediaFile = async (file) => {
+    if (!session?.user?.id) {
+      throw new Error("Sign in before uploading files.");
+    }
+
+    if (file.size > REFERENCE_UPLOAD_MAX_BYTES) {
+      throw new Error(
+        `Upload a file under ${formatUploadSize(REFERENCE_UPLOAD_MAX_BYTES)}.`,
+      );
+    }
+
+    return upload(buildUserAssetPath(session.user.id, file.name), file, {
+      access: "public",
+      handleUploadUrl: "/api/upload/client",
+      multipart: true,
+      ...(file.type ? { contentType: file.type } : {}),
+    });
+  };
+
   const handleFileUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    if (!session) {
+      signIn();
+      return;
+    }
     if (imagesList.length >= IMAGE_TO_VIDEO_MAX_IMAGES) return;
+
+    const type = getReferenceUploadType(file.name);
+    if (type !== "image") {
+      setError("Upload a PNG or JPG image.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
 
     try {
       setIsUploading(true);
       setError(null);
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Upload failed.");
-      const data = await res.json();
-      if (data.url) {
-        setImagesList([...imagesList, data.url]);
+      const blob = await uploadUserMediaFile(file);
+      if (blob.url) {
+        setImagesList([...imagesList, blob.url]);
         setReferenceItems((items) => [
           ...items,
-          createReferenceItem("image", data.url),
+          createReferenceItem("image", blob.url),
         ]);
       }
-    } catch (err) {
-      setError("Upload failed.");
+    } catch (uploadError) {
+      console.error("[IMAGE_UPLOAD_ERROR]", uploadError);
+      setError(uploadError.message || "Upload failed.");
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -481,22 +557,49 @@ export default function Home() {
   const handleReferenceUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    const extension = file.name.toLowerCase().split(".").pop();
-    const type = ["png", "jpg", "jpeg"].includes(extension)
-      ? "image"
-      : ["mp4", "mov"].includes(extension)
-        ? "video"
-        : ["mp3", "wav"].includes(extension)
-          ? "audio"
-          : null;
+    if (!session) {
+      signIn();
+      return;
+    }
+
+    const type = getReferenceUploadType(file.name);
 
     if (!type) {
       setError("Upload a supported image, video, or audio file.");
+      if (referenceInputRef.current) referenceInputRef.current.value = "";
+      return;
+    }
+    if (isEditVideoMode && type !== "video") {
+      setError("Edit Video accepts one MP4 or MOV clip.");
+      if (referenceInputRef.current) referenceInputRef.current.value = "";
+      return;
+    }
+    if (isEditVideoMode) {
+      const videoDuration = await getLocalVideoDuration(file);
+      if (
+        videoDuration &&
+        (videoDuration < EDIT_VIDEO_DURATION_MIN_SECONDS ||
+          videoDuration > EDIT_VIDEO_DURATION_MAX_SECONDS)
+      ) {
+        setError(
+          `Edit Video requires a ${EDIT_VIDEO_DURATION_MIN_SECONDS}-${EDIT_VIDEO_DURATION_MAX_SECONDS} second input video.`,
+        );
+        if (referenceInputRef.current) referenceInputRef.current.value = "";
+        return;
+      }
+    }
+    if (file.size > REFERENCE_UPLOAD_MAX_BYTES) {
+      setError(
+        `Upload a file under ${formatUploadSize(REFERENCE_UPLOAD_MAX_BYTES)}.`,
+      );
+      if (referenceInputRef.current) referenceInputRef.current.value = "";
       return;
     }
     if (
       (type === "image" && imagesList.length >= referenceLimits.image) ||
-      (type === "video" && videoFiles.length >= referenceLimits.video) ||
+      (type === "video" &&
+        videoFiles.length >=
+          (isEditVideoMode ? EDIT_VIDEO_MAX_FILES : referenceLimits.video)) ||
       (type === "audio" && audioFiles.length >= referenceLimits.audio)
     ) {
       setError(`The ${type} reference limit has been reached.`);
@@ -506,19 +609,13 @@ export default function Home() {
     try {
       setIsUploadingReference(true);
       setError(null);
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
-      if (!res.ok) throw new Error("Reference upload failed.");
-      const data = await res.json();
-      if (data.url) {
-        addUploadedReference(type, data.url);
+      const blob = await uploadUserMediaFile(file);
+      if (blob.url) {
+        addUploadedReference(type, blob.url);
       }
-    } catch (err) {
-      setError("Reference upload failed.");
+    } catch (uploadError) {
+      console.error("[REFERENCE_UPLOAD_ERROR]", uploadError);
+      setError(uploadError.message || "Reference upload failed.");
     } finally {
       setIsUploadingReference(false);
       if (referenceInputRef.current) referenceInputRef.current.value = "";
@@ -531,12 +628,18 @@ export default function Home() {
       return;
     }
     if (mode === "text-to-video" && !prompt.trim()) return;
+    if (mode === "edit-video" && !prompt.trim()) return;
     if (
       mode !== "text-to-video" &&
       imagesList.length === 0 &&
-      mode !== "reference-to-video"
+      mode !== "reference-to-video" &&
+      mode !== "edit-video"
     ) {
       setError("Please add at least one reference image.");
+      return;
+    }
+    if (mode === "edit-video" && videoFiles.length !== EDIT_VIDEO_MAX_FILES) {
+      setError("Edit Video requires exactly one video clip.");
       return;
     }
     if (mode === "reference-to-video" && !referencesWithinLimits) {
@@ -554,18 +657,22 @@ export default function Home() {
     }
 
     try {
-      const orderedImagesList = getOrderedReferenceUrls(
-        "image",
-        imagesList,
-      ).map(getGenerationReference);
+      const orderedImagesList =
+        mode === "edit-video"
+          ? []
+          : getOrderedReferenceUrls("image", imagesList).map(
+              getGenerationReference,
+            );
       const orderedVideoFiles = getOrderedReferenceUrls(
         "video",
         videoFiles,
       ).map(getGenerationReference);
-      const orderedAudioFiles = getOrderedReferenceUrls(
-        "audio",
-        audioFiles,
-      ).map(getGenerationReference);
+      const orderedAudioFiles =
+        mode === "edit-video"
+          ? []
+          : getOrderedReferenceUrls("audio", audioFiles).map(
+              getGenerationReference,
+            );
 
       setLoading(true);
       setError(null);
@@ -578,9 +685,9 @@ export default function Home() {
         body: JSON.stringify({
           mode,
           prompt,
-          aspect_ratio: aspectRatio,
+          aspect_ratio: isEditVideoMode ? "adaptive" : aspectRatio,
           resolution: effectiveResolution,
-          duration,
+          duration: isEditVideoMode ? -1 : duration,
           model,
           seed,
           camera_fixed: cameraFixed,
@@ -669,12 +776,18 @@ export default function Home() {
     }
   };
 
+  const estimatedDuration = isEditVideoMode
+    ? modelCapabilities.duration.max
+    : duration;
+  const estimatedAspectRatio = isEditVideoMode ? "16:9" : aspectRatio;
   const estimatedCredit = getEstimatedSeedanceCreditCost({
-    duration,
+    duration: estimatedDuration,
     resolution: effectiveResolution,
-    aspectRatio,
+    aspectRatio: estimatedAspectRatio,
     model,
-    hasVideoInput: mode === "reference-to-video" && videoFiles.length > 0,
+    hasVideoInput:
+      (mode === "reference-to-video" || isEditVideoMode) &&
+      videoFiles.length > 0,
     pricingConfig,
   });
 
@@ -693,6 +806,7 @@ export default function Home() {
     !loading &&
     ((mode === "text-to-video" && prompt.trim()) ||
       (mode === "image-to-video" && imagesList.length > 0) ||
+      (isEditVideoMode && prompt.trim() && videoFiles.length === 1) ||
       (mode === "reference-to-video" &&
         referenceCount > 0 &&
         referencesWithinLimits &&
@@ -973,7 +1087,7 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-lg border border-glass-border bg-white/[0.045] p-1.5">
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-glass-border bg-white/[0.045] p-1.5 sm:grid-cols-4">
               {MODES.map((m) => {
                 const Icon = m.icon;
                 return (
@@ -1013,7 +1127,9 @@ export default function Home() {
                     placeholder={
                       mode === "reference-to-video"
                         ? "Type @ to reference uploaded files...\nExample: @video1 in the style of @image1 with @audio1"
-                        : "Describe camera motion, scene, subject, and visual atmosphere..."
+                        : mode === "edit-video"
+                          ? "Describe how the selected video should be changed..."
+                          : "Describe camera motion, scene, subject, and visual atmosphere..."
                     }
                     className="h-40 w-full resize-none rounded-lg border border-glass-border bg-white/[0.055] p-4 text-sm leading-6 text-foreground outline-none transition-colors placeholder:text-muted/60 focus:border-secondary-500/60 custom-scrollbar"
                   />
@@ -1243,31 +1359,124 @@ export default function Home() {
                 </div>
               )}
 
+              {mode === "edit-video" && (
+                <div className="space-y-5 border-t border-glass-border pt-5">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="text-[10px] font-semibold uppercase text-muted">
+                        Source Video
+                      </label>
+                      <span className="text-[10px] font-medium text-muted">
+                        {videoFiles.length}/{EDIT_VIDEO_MAX_FILES}
+                      </span>
+                    </div>
+                    <div
+                      className={`grid gap-2 ${hasAssetsAccess ? "grid-cols-2" : "grid-cols-1"}`}
+                    >
+                      <input
+                        type="file"
+                        ref={referenceInputRef}
+                        hidden
+                        accept=".mp4,.mov"
+                        onChange={handleReferenceUpload}
+                      />
+                      <button
+                        onClick={() => {
+                          if (!session) {
+                            signIn();
+                            return;
+                          }
+                          referenceInputRef.current?.click();
+                        }}
+                        disabled={
+                          isUploadingReference ||
+                          videoFiles.length >= EDIT_VIDEO_MAX_FILES
+                        }
+                        className="flex h-10 items-center justify-center gap-2 rounded-md border border-secondary-500/25 bg-secondary-500/10 px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950 disabled:opacity-50"
+                        aria-label="Upload source video"
+                      >
+                        {isUploadingReference ? (
+                          <div className="h-4 w-4 rounded-full border-2 border-secondary-500 border-t-transparent animate-spin" />
+                        ) : (
+                          <FaVideo />
+                        )}
+                        Upload
+                      </button>
+                      {hasAssetsAccess && (
+                        <button
+                          onClick={() => setAssetPickerType("Video")}
+                          disabled={videoFiles.length >= EDIT_VIDEO_MAX_FILES}
+                          className="flex h-10 items-center justify-center gap-2 rounded-md border border-glass-border bg-white/[0.055] px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950 disabled:opacity-50"
+                        >
+                          <FaFolderOpen />
+                          My Assets
+                        </button>
+                      )}
+                    </div>
+                    {videoFiles.length === 0 && (
+                      <p className="text-[11px] text-muted">
+                        No source video selected.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    {renderVideoReferences("uploaded", "Uploaded Files")}
+                    {hasAssetsAccess &&
+                      renderVideoReferences("managed", "My Assets")}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3 border-t border-glass-border pt-5">
-                <CustomSelect
-                  label="Aspect Ratio"
-                  value={aspectRatio}
-                  options={aspectRatioOptions}
-                  onChange={setAspectRatio}
-                />
+                {!isEditVideoMode && (
+                  <CustomSelect
+                    label="Aspect Ratio"
+                    value={aspectRatio}
+                    options={aspectRatioOptions}
+                    onChange={setAspectRatio}
+                  />
+                )}
                 <CustomSelect
                   label="Resolution"
                   value={effectiveResolution}
                   options={availableResolutions}
                   onChange={setResolution}
                 />
-                <CustomSelect
-                  label="Duration"
-                  value={duration}
-                  options={durationOptions}
-                  onChange={setDuration}
-                />
+                {!isEditVideoMode && (
+                  <CustomSelect
+                    label="Duration"
+                    value={duration}
+                    options={durationOptions}
+                    onChange={setDuration}
+                  />
+                )}
                 <CustomSelect
                   label="Model"
                   value={model}
                   options={MODELS}
                   onChange={handleModelChange}
                 />
+                {isEditVideoMode && (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-medium text-muted uppercase tracking-wider">
+                        Aspect Ratio
+                      </label>
+                      <div className="rounded-md border border-glass-border bg-white/[0.055] px-3 py-2 text-xs font-medium text-foreground">
+                        Adaptive
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-[10px] font-medium text-muted uppercase tracking-wider">
+                        Duration
+                      </label>
+                      <div className="rounded-md border border-glass-border bg-white/[0.055] px-3 py-2 text-xs font-medium text-foreground">
+                        Auto
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
               <div className="border-t border-glass-border pt-5">
                 <button
@@ -1345,7 +1554,8 @@ export default function Home() {
                   <>
                     Generate
                     <span className="rounded-full bg-slate-950/25 px-2 py-0.5 text-[10px]">
-                      Estimated: {estimatedCredit} Credits
+                      {isEditVideoMode ? "Estimated up to" : "Estimated"}:{" "}
+                      {estimatedCredit} Credits
                     </span>
                   </>
                 )}
@@ -1379,7 +1589,7 @@ export default function Home() {
               </div>
               <div className="hidden items-center gap-2 sm:flex">
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
-                  {aspectRatio}
+                  {isEditVideoMode ? "adaptive" : aspectRatio}
                 </span>
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
                   {effectiveResolution}

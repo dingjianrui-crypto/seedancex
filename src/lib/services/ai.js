@@ -26,6 +26,7 @@ export const AIService = {
     "text-to-video",
     "image-to-video",
     "reference-to-video",
+    "edit-video",
   ]),
 
   buildContent({
@@ -103,6 +104,13 @@ export const AIService = {
     const requestedAudio = Array.isArray(audio_files) ? audio_files : [];
     const capabilities = getSeedanceModelCapabilities(modelKey);
     const normalizedPrompt = String(prompt || "").trim();
+    const isVideoEditMode = generationMode === "edit-video";
+    const requestAspectRatio = isVideoEditMode ? "adaptive" : aspect_ratio;
+    const requestDurationSeconds = isVideoEditMode ? -1 : durationSeconds;
+    const billingAspectRatio = isVideoEditMode ? "16:9" : aspect_ratio;
+    const billingDurationSeconds = isVideoEditMode
+      ? capabilities?.duration.max
+      : durationSeconds;
 
     if (!this.generationModes.has(generationMode)) {
       throw new Error("Unsupported generation mode");
@@ -110,7 +118,10 @@ export const AIService = {
     if (!capabilities || !config.ai.seedance.models[modelKey]) {
       throw new Error("Unsupported Seedance model");
     }
-    if (!capabilities.aspectRatios.includes(aspect_ratio)) {
+    if (isVideoEditMode && !capabilities.supportsVideoEdit) {
+      throw new Error(`${modelKey} does not support video editing`);
+    }
+    if (!isVideoEditMode && !capabilities.aspectRatios.includes(aspect_ratio)) {
       throw new Error(`${aspect_ratio} is not supported by ${modelKey}`);
     }
     if (!capabilities.resolutions.includes(resolution)) {
@@ -133,6 +144,17 @@ export const AIService = {
     }
     if (generationMode === "text-to-video" && !normalizedPrompt) {
       throw new Error("Prompt is required for Text to Video");
+    }
+    if (isVideoEditMode) {
+      if (!normalizedPrompt) {
+        throw new Error("Prompt is required for Edit Video");
+      }
+      if (requestedVideos.length !== 1) {
+        throw new Error("Edit Video requires exactly one video");
+      }
+      if (requestedImages.length > 0 || requestedAudio.length > 0) {
+        throw new Error("Edit Video only accepts one video input");
+      }
     }
     if (generationMode === "reference-to-video") {
       const { referenceLimits } = capabilities;
@@ -163,9 +185,10 @@ export const AIService = {
       }
     }
     if (
-      !Number.isInteger(durationSeconds) ||
-      durationSeconds < capabilities.duration.min ||
-      durationSeconds > capabilities.duration.max
+      !isVideoEditMode &&
+      (!Number.isInteger(durationSeconds) ||
+        durationSeconds < capabilities.duration.min ||
+        durationSeconds > capabilities.duration.max)
     ) {
       throw new Error(
         `Duration must be between ${capabilities.duration.min} and ${capabilities.duration.max} seconds for ${modelKey}`,
@@ -199,9 +222,13 @@ export const AIService = {
     if (!endpoint) throw new Error("SEEDANCE_ENDPOINT is not configured");
     const seedanceModel = config.ai.seedance.models[modelKey];
     const selectedImages =
-      generationMode === "text-to-video" ? [] : requestedImages;
+      generationMode === "text-to-video" || isVideoEditMode
+        ? []
+        : requestedImages;
     const selectedVideos =
-      generationMode === "reference-to-video" ? requestedVideos : [];
+      generationMode === "reference-to-video" || isVideoEditMode
+        ? requestedVideos
+        : [];
     const selectedAudio =
       generationMode === "reference-to-video" ? requestedAudio : [];
     const priceQuote = getSeedancePriceQuote({
@@ -211,9 +238,9 @@ export const AIService = {
       pricingConfig,
     });
     const estimatedCredit = getEstimatedSeedanceCreditCost({
-      duration: durationSeconds,
+      duration: billingDurationSeconds,
       resolution,
-      aspectRatio: aspect_ratio,
+      aspectRatio: billingAspectRatio,
       model: modelKey,
       hasVideoInput: selectedVideos.length > 0,
       pricingConfig,
@@ -253,8 +280,8 @@ export const AIService = {
       }),
       resolution,
       generate_audio,
-      ratio: aspect_ratio,
-      duration: durationSeconds,
+      ratio: requestAspectRatio,
+      duration: requestDurationSeconds,
       seed: seedValue,
       watermark: false,
       camera_fixed,
@@ -295,9 +322,9 @@ export const AIService = {
           data: {
             userId,
             prompt: normalizedPrompt,
-            aspectRatio: aspect_ratio,
+            aspectRatio: requestAspectRatio,
             resolution,
-            duration: durationSeconds,
+            duration: requestDurationSeconds,
             quality: modelKey,
             videoFiles: videos.map((reference) => reference.previewUrl),
             audioFiles: audio.map((reference) => reference.previewUrl),
