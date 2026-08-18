@@ -5,7 +5,7 @@ export const SEEDANCE_MODEL_CAPABILITIES = {
     referenceLimits: { image: 30, video: 10, audio: 10 },
     supportsAudioOnly: true,
     supportsVideoEdit: true,
-    resolutions: ["480p", "720p"],
+    resolutions: ["480p", "720p", "1080p"],
     aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "3:2", "2:3"],
   },
   "seedance-2.0": {

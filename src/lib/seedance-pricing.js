@@ -57,12 +57,12 @@ const OUTPUT_DIMENSIONS = {
 const DEFAULT_PRICES = {
   "seedance-2.5": {
     RMB: {
-      default: { "480p": 70, "720p": 70 },
-      withVideoInput: { "480p": 42, "720p": 42 },
+      default: { "480p": 70, "720p": 70, "1080p": 77 },
+      withVideoInput: { "480p": 42, "720p": 42, "1080p": 46 },
     },
     USD: {
-      default: { "480p": 10.339734, "720p": 10.339734 },
-      withVideoInput: { "480p": 6.20384, "720p": 6.20384 },
+      default: { "480p": 10.339734, "720p": 10.339734, "1080p": 11.373708 },
+      withVideoInput: { "480p": 6.20384, "720p": 6.20384, "1080p": 6.794682 },
     },
   },
   "seedance-2.0": {
@@ -187,6 +187,13 @@ export function isSeedanceResolutionSupported({
       pricingConfig.models?.[model]?.prices?.[normalizedMode]?.default?.[
         resolution
       ] > 0,
+  );
+}
+
+export function isSeedanceResolutionTierRestricted({ model, resolution }) {
+  return (
+    SEEDANCE_HIGH_RESOLUTIONS.includes(resolution) &&
+    !(model === "seedance-2.5" && resolution === "1080p")
   );
 }
 

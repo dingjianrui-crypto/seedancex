@@ -7,7 +7,7 @@ export const CREDIT_TIERS = [
     currency: "usd",
     description: "Perfect for exploring the digital ether.",
     features: [
-      "480p,720p Resolution",
+      "480p, 720p, Seedance 2.5 1080p",
       "Full Aspect Ratio Control",
       "Basic Support",
     ],
@@ -22,7 +22,7 @@ export const CREDIT_TIERS = [
     description: "High-octane generation for serious creators.",
     features: [
       "Full basic features",
-      "1080p and 4k Resolution",
+      "1080p for more models and 4k",
       "Higher Priority Queue",
       "Basic Support",
     ],

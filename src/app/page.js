@@ -22,10 +22,10 @@ import { ManagedAssetPicker } from "@/components/saas/ManagedAssetPicker";
 import { FeaturedCreations } from "@/components/creations/FeaturedCreations";
 import {
   DEFAULT_SEEDANCE_PRICING_CONFIG,
-  SEEDANCE_HIGH_RESOLUTIONS,
   SEEDANCE_MODEL_OPTIONS,
   SEEDANCE_RESOLUTION_OPTIONS,
   getEstimatedSeedanceCreditCost,
+  isSeedanceResolutionTierRestricted,
   isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
 import {
@@ -59,7 +59,6 @@ const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
   value: model,
   label: getSeedanceModelCapabilities(model).label,
 }));
-const HIGH_RESOLUTIONS = new Set(SEEDANCE_HIGH_RESOLUTIONS);
 const IMAGE_TO_VIDEO_MAX_IMAGES = 2;
 const EDIT_VIDEO_MAX_FILES = 1;
 const EDIT_VIDEO_DURATION_MIN_SECONDS = 4;
@@ -87,8 +86,11 @@ function getLocalVideoDuration(file) {
   });
 }
 
-function canSelectResolutionForTier(resolution, creditTier) {
-  return !HIGH_RESOLUTIONS.has(resolution) || creditTier !== "basic";
+function canSelectResolutionForTier(model, resolution, creditTier) {
+  return (
+    !isSeedanceResolutionTierRestricted({ model, resolution }) ||
+    creditTier !== "basic"
+  );
 }
 
 function getAvailableResolutionOptions(model, creditTier, pricingConfig) {
@@ -98,7 +100,7 @@ function getAvailableResolutionOptions(model, creditTier, pricingConfig) {
         model,
         resolution: option.value,
         pricingConfig,
-      }) && canSelectResolutionForTier(option.value, creditTier),
+      }) && canSelectResolutionForTier(model, option.value, creditTier),
   );
 }
 
@@ -1029,12 +1031,30 @@ export default function Home() {
                   </span>
                 </div>
                 <p className="mt-1 text-sm font-bold text-foreground sm:text-base">
-                  Seedance 2.5 is now available in the generation studio.
+                  Seedance 2.5 now supports 1080p in the generation studio.
                 </p>
               </div>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2 lg:min-w-[430px]">
+            <div className="grid gap-2 sm:grid-cols-3 lg:min-w-[620px]">
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-primary-500/25 bg-primary-500/10 px-4 py-3 shadow-[0_0_24px_rgba(163,245,29,0.08)]">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-primary-500">
+                    Seedance 2.5
+                  </p>
+                  <p className="mt-0.5 text-xs text-foreground">
+                    1080p available
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <span className="rounded-full bg-primary-500 px-3 py-1 text-xs font-black text-slate-950">
+                    28% OFF
+                  </span>
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-primary-500">
+                    1080p
+                  </span>
+                </div>
+              </div>
               <div className="flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-black/20 px-4 py-3">
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">
@@ -1045,7 +1065,7 @@ export default function Home() {
                   </p>
                 </div>
                 <span className="shrink-0 rounded-full bg-secondary-500 px-3 py-1 text-xs font-black text-slate-950">
-                  35% OFF
+                  25% OFF
                 </span>
               </div>
               <div className="flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-black/20 px-4 py-3">

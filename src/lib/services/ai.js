@@ -7,9 +7,9 @@ import {
   getCreditTier,
 } from "@/lib/server/billing-tiers";
 import {
-  SEEDANCE_HIGH_RESOLUTIONS,
   getEstimatedSeedanceCreditCost,
   getSeedancePriceQuote,
+  isSeedanceResolutionTierRestricted,
   isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
 import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
@@ -208,7 +208,7 @@ export const AIService = {
     const creditTier =
       getCreditTier(userCreditTier) || getCreditTier(DEFAULT_CREDIT_TIER_ID);
     if (
-      SEEDANCE_HIGH_RESOLUTIONS.includes(resolution) &&
+      isSeedanceResolutionTierRestricted({ model: modelKey, resolution }) &&
       !creditTier.supports1080p
     ) {
       throw new Error(
