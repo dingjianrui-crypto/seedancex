@@ -16,20 +16,14 @@ export async function GET() {
       take: 40,
       select: {
         id: true,
-        prompt: true,
         videoUrl: true,
         aspectRatio: true,
         resolution: true,
         createdAt: true,
         publishedAt: true,
-        userId: true,
         status: true,
         duration: true,
         quality: true,
-        audioFiles: true,
-        videoFiles: true,
-        inputImages: true,
-        user: { select: { name: true, image: true } },
         _count: { select: { likes: true } },
         ...(session?.user?.id
           ? {
@@ -44,15 +38,12 @@ export async function GET() {
     });
 
     return NextResponse.json(
-      creations.map(({ _count, likes = [], user, ...creation }) => ({
+      creations.map(({ _count, likes = [], ...creation }) => ({
         ...creation,
-        author: {
-          name: user.name || "Seedance creator",
-          image: user.image,
-        },
         likeCount: _count.likes,
         likedByViewer: likes.length > 0,
       })),
+      { headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } },
     );
   } catch (error) {
     console.error("Fetch featured creations error:", error);

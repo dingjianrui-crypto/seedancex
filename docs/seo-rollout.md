@@ -1,0 +1,21 @@
+# SEO release checks
+
+The initial public destinations are `/` and `/pricing`. There is no production indexing or ranking claim implied by a passing build. No Search Console submission or publishing step runs automatically.
+
+## Approve a watch page
+
+`src/lib/server/showcase-pilot.json` is a **reviewed allowlist**, not a mirror of the community feed. Leave it empty until a creator approves the output, poster, title and caption for anonymous search indexing. Confirm rights to the output and depicted people; reject explicit or otherwise unsuitable content. Record the consent and moderation decision privately, not in this repository. Do not add raw prompts, input media or account information to the registry.
+
+1. Have the owner publish their completed clip. Wait for storage persistence (`Creation.savedUrl`); verify anonymous playback and that the separately approved HTTPS poster shows a representative frame without requiring cookies or a signed URL.
+2. Add an entry containing **only** `creationId`, `publishedAt` (that publication's exact UTC ISO timestamp including milliseconds), `slug` (unique, lowercase and hyphenated), `title`, `description`, and `poster` (stable absolute HTTPS URL). Never recycle a slug for another clip. The watch page looks up the saved video URL at request time, not from the registry or the latest 40 feed entries.
+3. To finish the portrait tutorial, generate a real clip using the supplied portrait sailboat PNG, prompt and settings on the homepage. After approval, register it as `portrait-sailboat`; the tutorial will link to it. Do not use a mock animation as the result.
+4. Test a staged pilot: open its link from `/` on a phone, play it signed out, and compare the public clip metadata and JSON-LD across sessions. Verify the poster and video return successful media responses. Validate the deployed watch URL in Google's [Rich Results Test](https://search.google.com/test/rich-results). A valid result is not a guarantee of video indexing.
+5. **Withdraw:** owner unpublishes or deletes the creation (or remove its registry entry and redeploy for editorial takedown). Home links, the dynamic sitemap and watch pages check the current publication. Test a fresh request: former URL returns 404, links and sitemap entry disappear, and re-publishing alone does not restore approval. This unlists the watch page; it does not erase a separately hosted public video/poster or immediately remove Google's cached search result. Handle media removal separately when required.
+
+## Release and measurement
+
+- Before release, export 28 days of impressions, clicks, CTR, queries and device split for home and pricing from Search Console. Record indexing, selected canonical and any field Core Web Vitals that have sufficient data. Keep branded, generator and pricing searches separate. If access or volume is missing, mark it unknown.
+- Run `npm run test:seo`, `npm run test:seedance`, and `npm run build` with Node 22. On a signed-out staging visit, compare the two visible H1s, titles, descriptions, canonicals and cross-links. Check the query variants `/?success=true` and `/pricing?canceled=true`; complete success and cancellation only with a **test-mode** Stripe account.
+- Check the sitemap contains only public 200 canonical URLs, robots advertises it, `/creations` and `/assets` declare `noindex`, unauthorized `/admin` stays unavailable, and `/editor` permanently redirects to `/`. HTTP and non-www `/pricing` returned path-preserving 308 redirects to the preferred HTTPS host during the implementation check.
+- Measure homepage and watch pages separately on a signed-out phone: poster visibility, number of video downloads before scrolling, and responsiveness. Use mobile field p75 LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1 as targets. Lab measurements are diagnostic, not a field pass.
+- After deployment, the property owner can submit `/sitemap.xml` and inspect home, pricing, a checkout variant and a pilot watch URL. After recrawl and several weeks, compare equivalent periods, check Video indexing for the pilot, and expand only if viewers can discover and use it. For core updates, wait at least a full week after the rollout ends before comparing periods. Do not add merchant, review, or multilingual markup without eligible content.

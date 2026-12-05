@@ -12,7 +12,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:seedance": "node --experimental-vm-modules --test tests/seedance-ratio.test.mjs",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:seo": "node --experimental-vm-modules --test tests/seo.test.mjs"
   },
   "dependencies": {
     "@next-auth/prisma-adapter": "^1.0.7",

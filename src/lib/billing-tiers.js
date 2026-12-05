@@ -5,10 +5,10 @@ export const CREDIT_TIERS = [
     credits: 40000,
     amount: 2000,
     currency: "usd",
-    description: "Perfect for exploring the digital ether.",
+    description: "A one-time pack for trying video generation.",
     features: [
       "480p, 720p, Seedance 2.5 1080p",
-      "Full Aspect Ratio Control",
+      "Aspect ratios depend on model and mode",
       "Basic Support",
     ],
     highlight: false,
@@ -19,7 +19,7 @@ export const CREDIT_TIERS = [
     credits: 100000,
     amount: 5000,
     currency: "usd",
-    description: "High-octane generation for serious creators.",
+    description: "More credits and access to additional output resolutions.",
     features: [
       "Full basic features",
       "1080p for more models and 4k",
@@ -34,7 +34,7 @@ export const CREDIT_TIERS = [
     credits: 200000,
     amount: 10000,
     currency: "usd",
-    description: "Infinite manifestation for the visual elite.",
+    description: "The largest credit pack, with reference asset management.",
     features: [
       "Full standard features",
       "Manage your owned digital assets for reference",

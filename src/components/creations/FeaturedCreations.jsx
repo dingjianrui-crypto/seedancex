@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
 import { FaArrowRight, FaHeart, FaRegHeart } from "react-icons/fa";
 import { VideoLightbox } from "./VideoLightbox";
@@ -27,7 +28,7 @@ function matchesFilter(creation, filter) {
   return true;
 }
 
-export function FeaturedCreations() {
+export function FeaturedCreations({ watchLinks }) {
   const { data: session } = useSession();
   const [creations, setCreations] = useState([]);
   const [selectedCreation, setSelectedCreation] = useState(null);
@@ -46,7 +47,11 @@ export function FeaturedCreations() {
         return data;
       })
       .then((data) => {
-        setCreations(Array.isArray(data) ? data : []);
+        setCreations(data.map((creation) => {
+          const watch = watchLinks.find(({ creationId }) => creationId === creation.id);
+          const caption = [creation.duration && `${creation.duration}-second`, creation.resolution, "community video"].filter(Boolean).join(" ");
+          return { ...creation, prompt: watch?.title || caption, watchSlug: watch?.slug };
+        }));
         setError(null);
       })
       .catch((requestError) => {
@@ -55,7 +60,7 @@ export function FeaturedCreations() {
       .finally(() => setLoading(false));
 
     return () => controller.abort();
-  }, []);
+  }, [watchLinks]);
 
   const filteredCreations = useMemo(
     () => creations.filter((creation) => matchesFilter(creation, activeFilter)),
@@ -117,6 +122,14 @@ export function FeaturedCreations() {
         </a>
       </div>
 
+      {watchLinks.length > 0 && (
+        <nav aria-label="Featured watch pages" className="mb-5 flex flex-wrap gap-4">
+          {watchLinks.map(({ slug, title }) => (
+            <Link key={slug} href={`/showcase/${slug}`} className="text-sm text-primary-400 underline">Watch {title}</Link>
+          ))}
+        </nav>
+      )}
+
       <div className="mb-5 flex gap-2 overflow-x-auto pb-1 custom-scrollbar" aria-label="Filter community videos">
         {FILTERS.map((filter) => (
           <button
@@ -169,8 +182,10 @@ export function FeaturedCreations() {
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/10" />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 p-3">
-                  <div className="min-w-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-                    <p className="line-clamp-2 text-xs font-medium leading-5 text-white">{creation.prompt}</p>
+                  <div className="min-w-0">
+                    {creation.watchSlug ? (
+                      <Link href={`/showcase/${creation.watchSlug}`} className="pointer-events-auto text-xs font-medium text-white underline">Watch {creation.prompt}</Link>
+                    ) : <p className="line-clamp-2 text-xs font-medium leading-5 text-white">{creation.prompt}</p>}
                     <p className="mt-1 text-[9px] uppercase tracking-widest text-white/60">{creation.aspectRatio || "Auto"}</p>
                   </div>
                   <button
@@ -195,7 +210,7 @@ export function FeaturedCreations() {
         <div className="flex min-h-64 flex-col items-center justify-center rounded-2xl border border-dashed border-glass-border bg-glass-bg px-6 text-center">
           <FaRegHeart className="text-2xl text-primary-400" />
           <h3 className="mt-4 text-lg font-semibold text-foreground">{creations.length ? `No ${activeFilter.toLowerCase()} videos yet` : "The showcase is ready for its first creation"}</h3>
-          <p className="mt-2 max-w-md text-sm leading-6 text-muted">Open a completed video in your Gallery and choose “Publish to community.”</p>
+          <p className="mt-2 max-w-md text-sm leading-6 text-muted">Open a completed video in My creations and choose “Publish to community.”</p>
         </div>
       )}
 

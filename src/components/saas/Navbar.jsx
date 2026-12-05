@@ -29,7 +29,7 @@ export function Navbar() {
 
   const navLinks = [
     { name: "Generation", href: "/" },
-    { name: "Gallery", href: "/creations" },
+    { name: "My creations", href: "/creations" },
     { name: "Assets", href: "/assets" },
     { name: "Pricing", href: "/pricing" },
     ...(isAdmin ? [{ name: "Admin", href: "/admin" }] : []),
