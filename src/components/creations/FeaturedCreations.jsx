@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
-import { FaArrowRight, FaHeart, FaRegHeart } from "react-icons/fa";
+import { FaArrowRight, FaHeart, FaPlay, FaRegHeart } from "react-icons/fa";
 import { VideoLightbox } from "./VideoLightbox";
 
 const FILTERS = ["All", "Landscape", "Portrait", "Square"];
@@ -28,6 +29,19 @@ function matchesFilter(creation, filter) {
   return true;
 }
 
+function ShowcasePoster({ poster }) {
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <>
+      <div aria-hidden="true" className="absolute inset-0 bg-linear-to-br from-primary-500/15 via-glass-bg to-secondary-500/15" />
+      {poster && !failed && (
+        <Image src={poster} alt="" fill unoptimized loading="lazy" onError={() => setFailed(true)} className="object-cover transition-transform duration-700 group-hover:scale-[1.03]" />
+      )}
+    </>
+  );
+}
+
 export function FeaturedCreations({ watchLinks }) {
   const { data: session } = useSession();
   const [creations, setCreations] = useState([]);
@@ -48,9 +62,9 @@ export function FeaturedCreations({ watchLinks }) {
       })
       .then((data) => {
         setCreations(data.map((creation) => {
-          const watch = watchLinks.find(({ creationId }) => creationId === creation.id);
+          const watch = watchLinks.find(({ creationId, publishedAt }) => creationId === creation.id && publishedAt === creation.publishedAt);
           const caption = [creation.duration && `${creation.duration}-second`, creation.resolution, "community video"].filter(Boolean).join(" ");
-          return { ...creation, prompt: watch?.title || caption, watchSlug: watch?.slug };
+          return { ...creation, prompt: watch?.title || caption, watchSlug: watch?.slug, poster: watch?.poster };
         }));
         setError(null);
       })
@@ -164,22 +178,17 @@ export function FeaturedCreations({ watchLinks }) {
                 className="group relative mb-3 break-inside-avoid overflow-hidden rounded-xl border border-white/10 bg-black shadow-lg shadow-black/20"
                 style={{ aspectRatio: ratio }}
               >
+                <ShowcasePoster key={creation.poster} poster={creation.poster} />
                 <button
+                  type="button"
                   onClick={() => setSelectedCreation(creation)}
-                  className="absolute inset-0 z-10 h-full w-full text-left"
-                  aria-label={`Open video: ${creation.prompt}`}
+                  className="absolute inset-0 z-10 flex h-full w-full items-center justify-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-400"
+                  aria-label={`Play video: ${creation.prompt}`}
                 >
-                  <span className="sr-only">Open video</span>
+                  <span aria-hidden="true" className="grid size-12 place-items-center rounded-full border border-white/20 bg-black/60 text-white transition-transform group-hover:scale-110">
+                    <FaPlay className="text-sm" />
+                  </span>
                 </button>
-                <video
-                  src={creation.videoUrl}
-                  className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
-                  muted
-                  autoPlay
-                  loop
-                  playsInline
-                  preload="metadata"
-                />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/10" />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end justify-between gap-3 p-3">
                   <div className="min-w-0">

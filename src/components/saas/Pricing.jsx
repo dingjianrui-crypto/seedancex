@@ -49,6 +49,9 @@ export default function Pricing({ estimatedCredits }) {
           For example, a 5-second Seedance 2.5 text-to-video clip at 720p and 16:9 is estimated at {estimatedCredits.toLocaleString("en-US")} credits. Actual usage may differ.{" "}
           <Link href="/" className="text-primary-400 underline">Estimate credits in the video generator</Link>.
         </p>
+        <p className="mx-auto max-w-xl text-sm text-muted">
+          <Link href="/compare-models" className="text-primary-400 underline">Compare credit estimates across Seedance models</Link>.
+        </p>
       </header>
 
       <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 pb-20">

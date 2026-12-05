@@ -172,7 +172,7 @@ function CustomSelect({ label, value, options, onChange, icon: Icon }) {
   );
 }
 
-export default function Generator({ watchLinks, hero, technology, children }) {
+export default function Generator({ initialModel, watchLinks, hero, technology, children }) {
   const { data: session } = useSession();
 
   // Mode State
@@ -183,7 +183,7 @@ export default function Generator({ watchLinks, hero, technology, children }) {
   const [aspectRatio, setAspectRatio] = useState("16:9");
   const [resolution, setResolution] = useState(RESOLUTIONS[1].value); // 720p default
   const [duration, setDuration] = useState(5);
-  const [model, setModel] = useState(MODELS[0].value);
+  const [model, setModel] = useState(initialModel);
   const [seed, setSeed] = useState("-1");
   const [cameraFixed, setCameraFixed] = useState(false);
   const [generateAudio, setGenerateAudio] = useState(true);
@@ -1459,6 +1459,9 @@ export default function Generator({ watchLinks, hero, technology, children }) {
                   options={MODELS}
                   onChange={handleModelChange}
                 />
+                <Link href="/compare-models" className="self-end text-xs text-primary-400 underline">
+                  Compare Seedance models
+                </Link>
                 {isEditVideoMode && (
                   <>
                     <div className="space-y-1.5">

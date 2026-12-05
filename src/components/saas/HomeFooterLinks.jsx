@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { FaMagic } from "react-icons/fa";
+import { getSeedanceModelCapabilities } from "@/lib/seedance-models";
+
+const productModels = ["seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "seedance-2.5", "seedance-2.5-flash"];
 
 const linkGroups = [
   {
     title: "Product",
     links: [
-      { label: "Seedance 2.0", href: "#video-generator" },
-      { label: "Seedance 2.0 Fast", href: "#video-generator" },
-      { label: "Seedance 2.0 Mini", href: "#video-generator" },
-      { label: "Seedance 2.5", href: "#video-generator" },
-      { label: "Seedance 2.5 Flash", href: "#video-generator" },
+      { label: "Compare Seedance models", href: "/compare-models" },
+      ...productModels.map((model) => ({
+        label: getSeedanceModelCapabilities(model).label,
+        href: `/compare-models#${model}`,
+      })),
       { label: "Pricing", href: "/pricing" },
     ],
   },

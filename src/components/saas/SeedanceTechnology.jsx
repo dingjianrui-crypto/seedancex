@@ -42,10 +42,10 @@ export function SeedanceTechnology() {
       </ul>
 
       <article className="mx-auto mt-8 max-w-3xl rounded-xl border border-glass-border bg-glass-bg p-6 text-foreground sm:p-10 md:mt-12">
-        <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">3D shot finishing</span>
-        <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Turn a Rough 3D Shot into Finished Footage</h3>
+        <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Scene continuity</span>
+        <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Generate the Missing Part of a Story</h3>
         <p className="mt-5 text-base leading-relaxed text-muted">
-          The spaceship example starts with an untextured model and separate material references. As the camera moves, the ship’s silhouette is the test: does the finished shot preserve the original geometry and framing, or does it just look cinematic?
+          Seedance 2.5 can generate up to <strong className="text-foreground">30 seconds in one pass</strong>, extend a clip <em>backward</em>, or fill a gap <em>between</em> two clips. If one shot shows someone outside a café and the next shows them seated inside, ask for the missing walk through the door instead of remaking either shot.
         </p>
         <a href="#video-generator" className="mt-6 inline-flex min-h-12 items-center gap-3 rounded-full border border-glass-border bg-glass-bg px-6 text-sm font-medium hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-400">
           Start Generating Now <FiArrowRight aria-hidden="true" />

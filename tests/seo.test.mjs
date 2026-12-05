@@ -55,7 +55,7 @@ test("discovery endpoints agree on canonical URLs and remove withdrawn clips", a
   let clips = [entry];
   const { default: sitemap } = await load("../src/app/sitemap.js", { "@/lib/seo": { SITE_ORIGIN }, "@/lib/server/showcase": { listPublicClips: () => clips } });
   const { default: robots } = await load("../src/app/robots.js", { "@/lib/seo": { SITE_ORIGIN } });
-  const core = ["/", "/pricing"].map((path) => ({ url: publicMetadata(path, "Title", "Description").alternates.canonical }));
+  const core = ["/", "/pricing", "/compare-models"].map((path) => ({ url: publicMetadata(path, "Title", "Description").alternates.canonical }));
   assert.deepEqual(await sitemap(), [...core, { url: `${SITE_ORIGIN}/showcase/test-clip` }]);
   clips = [];
   assert.deepEqual(await sitemap(), core);
