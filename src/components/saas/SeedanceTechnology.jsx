@@ -1,4 +1,7 @@
 import { FiArrowRight } from "react-icons/fi";
+import { getSeedanceModelCapabilities } from "@/lib/seedance-models";
+
+const referenceLimits = getSeedanceModelCapabilities("seedance-2.5").referenceLimits;
 
 const technologies = [
   {
@@ -9,7 +12,7 @@ const technologies = [
   {
     label: "Professional output",
     title: "4K Video Clarity",
-    description: "Generate in 4K with Seedance 2.0 on the Standard or Premium tier. Choose 4K when fine details matter, from fabric textures in a close-up to the edges of a city skyline.",
+    description: "Generate in 4K with Seedance 2.5 on any tier, or with Seedance 2.0 on Standard and Premium. Choose 4K when fine details matter, from fabric textures in a close-up to the edges of a city skyline.",
   },
   {
     label: "Multi-modal creation",
@@ -39,15 +42,36 @@ export function SeedanceTechnology() {
       </ul>
 
       <article className="mx-auto mt-8 max-w-3xl rounded-xl border border-glass-border bg-glass-bg p-6 text-foreground sm:p-10 md:mt-12">
-        <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Motion dynamics</span>
-        <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Physically Grounded Movement</h3>
+        <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">3D shot finishing</span>
+        <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Turn a Rough 3D Shot into Finished Footage</h3>
         <p className="mt-5 text-base leading-relaxed text-muted">
-          Describe the small movements that make a scene feel natural: a glance before someone turns, fabric settling after a step, or the foreground shifting during a slow camera move. Specify what moves, how quickly, and what stays still.
+          The spaceship example starts with an untextured model and separate material references. As the camera moves, the ship’s silhouette is the test: does the finished shot preserve the original geometry and framing, or does it just look cinematic?
         </p>
         <a href="#video-generator" className="mt-6 inline-flex min-h-12 items-center gap-3 rounded-full border border-glass-border bg-glass-bg px-6 text-sm font-medium hover:bg-glass-hover focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary-400">
           Start Generating Now <FiArrowRight aria-hidden="true" />
         </a>
       </article>
+
+      <div className="mx-auto mt-5 grid max-w-3xl gap-5 md:mt-8">
+        <article className="rounded-xl border border-glass-border bg-glass-bg p-6 text-foreground sm:p-10">
+          <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Multimodal references</span>
+          <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Choreograph a Scene with Images, Video, and Sound</h3>
+          <p className="mt-5 text-base leading-relaxed text-muted">
+            In Reference mode, Seedance 2.5 accepts up to <strong className="text-foreground">{referenceLimits.image} images, {referenceLimits.video} video clips, and {referenceLimits.audio} audio clips</strong> in one generation. The runway demo uses 32 references to stage six models in a single continuous shot, timing a new entrance and an outfit change to the beat.
+          </p>
+        </article>
+
+        <article className="rounded-xl border border-glass-border bg-glass-bg p-6 text-foreground sm:p-10">
+          <span className="inline-block rounded border border-glass-border bg-glass-hover px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Video editing</span>
+          <h3 className="mt-5 text-2xl font-semibold tracking-tight md:text-3xl">Change Three Seconds Without Redoing the Scene</h3>
+          <p className="mt-5 text-base leading-relaxed text-muted">
+            In Edit mode, name the time range, describe what to replace, and say what to preserve. For example, change the setting while keeping the actor’s movement and timing.
+          </p>
+          <blockquote className="mt-5 border-s-2 border-primary-500/40 ps-4 text-base leading-relaxed text-foreground">
+            “From 0:02 to 0:05, replace the setting with a medieval castle terrace; keep the actor’s movement and timing.”
+          </blockquote>
+        </article>
+      </div>
     </section>
   );
 }

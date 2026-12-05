@@ -1,13 +1,24 @@
+const SEEDANCE_2_5_SERIES = {
+  duration: { min: 4, max: 30 },
+  supportsAudioOnly: true,
+  supportsVideoEdit: true,
+  supportsOmniTaskType: true,
+  requiresAdaptiveImageRatio: true,
+  aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"],
+};
+
 export const SEEDANCE_MODEL_CAPABILITIES = {
   "seedance-2.5": {
+    ...SEEDANCE_2_5_SERIES,
     label: "Seedance 2.5",
-    duration: { min: 4, max: 30 },
     referenceLimits: { image: 30, video: 10, audio: 10 },
-    supportsAudioOnly: true,
-    supportsVideoEdit: true,
-    requiresAdaptiveImageRatio: true,
-    resolutions: ["480p", "720p", "1080p"],
-    aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"],
+    resolutions: ["480p", "720p", "1080p", "4k"],
+  },
+  "seedance-2.5-flash": {
+    ...SEEDANCE_2_5_SERIES,
+    label: "Seedance 2.5 Flash",
+    referenceLimits: { image: 10, video: 5, audio: 5 },
+    resolutions: ["480p", "720p"],
   },
   "seedance-2.0": {
     label: "Seedance 2.0",

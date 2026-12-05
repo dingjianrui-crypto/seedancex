@@ -1,5 +1,6 @@
 import { AdvancedCapabilities } from "@/components/saas/AdvancedCapabilities";
 import Generator from "@/components/saas/Generator";
+import { HomeFooterLinks } from "@/components/saas/HomeFooterLinks";
 import { HomeHero } from "@/components/saas/HomeHero";
 import { SeedanceTechnology } from "@/components/saas/SeedanceTechnology";
 import { VideoCreationCallout } from "@/components/saas/VideoCreationCallout";
@@ -22,6 +23,7 @@ export default async function Home() {
       <AdvancedCapabilities />
       <VideoCreationSteps />
       <VideoCreationCallout />
+      <HomeFooterLinks />
     </Generator>
   );
 }

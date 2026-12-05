@@ -55,7 +55,7 @@ const ASPECT_RATIOS = [
 
 const RESOLUTIONS = SEEDANCE_RESOLUTION_OPTIONS.map((resolution) => ({
   value: resolution,
-  label: resolution,
+  label: resolution === "4k" ? "4K" : resolution,
 }));
 
 const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
@@ -1005,7 +1005,7 @@ export default function Generator({ watchLinks, hero, technology, children }) {
                 Output
               </div>
               <div className="mt-1 text-sm font-semibold text-foreground">
-                {effectiveResolution}
+                {effectiveResolution === "4k" ? "4K" : effectiveResolution}
               </div>
             </div>
             <div className="rounded-md bg-white/[0.055] p-3">
@@ -1042,7 +1042,7 @@ export default function Generator({ watchLinks, hero, technology, children }) {
                   </span>
                 </div>
                 <p className="mt-1 text-sm font-bold text-foreground sm:text-base">
-                  Seedance 2.5 now supports 1080p in the generation studio.
+                  Seedance 2.5 supports up to 4K. Seedance 2.5 Flash is available at 480p and 720p.
                 </p>
               </div>
             </div>
@@ -1627,6 +1627,7 @@ export default function Generator({ watchLinks, hero, technology, children }) {
                       </button>
                     </div>
                   </div>
+                  <p className="text-center text-xs text-slate-400">If an HEVC clip won’t play in your browser, download it and open it in a compatible player.</p>
                   <div className="flex flex-wrap justify-center gap-2">
                     <span className="rounded-full border border-primary-400/20 bg-primary-500/15 px-3 py-1 text-[10px] font-medium text-primary-200">
                       {activeMode.fullLabel}

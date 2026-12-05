@@ -19,8 +19,8 @@ const capabilities = [
   },
   {
     icon: FiVideo,
-    title: "1080p Video Output",
-    description: "Choose 1080p on Seedance 2.5 when fine details matter, from the folds in a costume to lettering on a storefront. Select the output resolution before you generate.",
+    title: "4K Video Output",
+    description: "Choose 4K on Seedance 2.5 when fine details matter, from the folds in a costume to lettering on a storefront. Select the output resolution before you generate.",
   },
   {
     icon: FiFilm,

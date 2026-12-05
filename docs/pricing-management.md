@@ -26,11 +26,21 @@ When RMB mode is active, the configured RMB price is divided by the configured U
 The migration seeds these models:
 
 - `seedance-2.5`
+- `seedance-2.5-flash`
 - `seedance-2.0`
 - `seedance-2.0-fast`
 - `seedance-2.0-mini`
 
-Seedance 2.5 supports 480p and 720p. Its RMB list prices are ¥70 per million tokens without input video and ¥42 per million tokens with input video. Its initial USD prices are derived using the seeded ¥6.77/USD conversion rate and can be edited independently in Admin.
+Seedance 2.5 supports 480p, 720p, 1080p, and 4K. Seedance 2.5 4K is available on all tiers. Seedance 2.0 4K still requires Standard or Premium. Seedance 2.5 Flash supports 480p and 720p on all tiers.
+
+The [BytePlus video pricing table](https://docs.byteplus.com/docs/en/modelark/model-pricing.md) lists the following per-million-token rates. The RMB defaults for these new options are converted at the initial ¥6.77/USD rate; admins can edit them independently. Existing rates and overrides are preserved.
+
+| Model and resolution | USD without / with video | RMB without / with video |
+| --- | --- | --- |
+| Seedance 2.5, 4K | $4.70 / $2.90 | ¥31.819 / ¥19.633 |
+| Seedance 2.5 Flash, 480p or 720p | $7.00 / $4.30 | ¥47.39 / ¥29.111 |
+
+Flash uses the documented BytePlus model ID by default. Set `SEEDANCE_2_5_FLASH_MODEL` to the model or endpoint ID provisioned in your ModelArk account if different. On release, run `npx prisma migrate deploy` to seed the new rates; this does not replace the rates already stored. 4K output uses HEVC; browser playback depends on codec support.
 
 ## Estimates and final reconciliation
 

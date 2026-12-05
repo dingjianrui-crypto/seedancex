@@ -7,7 +7,7 @@ export const CREDIT_TIERS = [
     currency: "usd",
     description: "A one-time pack for trying video generation.",
     features: [
-      "480p, 720p, Seedance 2.5 1080p",
+      "480p and 720p; up to 4K on Seedance 2.5",
       "Aspect ratios depend on model and mode",
       "Basic Support",
     ],
@@ -22,7 +22,7 @@ export const CREDIT_TIERS = [
     description: "More credits and access to additional output resolutions.",
     features: [
       "Full basic features",
-      "1080p for more models and 4k",
+      "1080p and 4K on Seedance 2.0",
       "Higher Priority Queue",
       "Basic Support",
     ],

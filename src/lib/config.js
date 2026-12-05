@@ -35,6 +35,8 @@ const config = {
       models: {
         "seedance-2.5":
           process.env.SEEDANCE_2_5_MODEL || "doubao-seedance-2-5-260628",
+        "seedance-2.5-flash":
+          process.env.SEEDANCE_2_5_FLASH_MODEL || "dreamina-seedance-2-5-flash-261115",
         "seedance-2.0":
           process.env.SEEDANCE_2_0_MODEL || "doubao-seedance-2-0-260128",
         "seedance-2.0-fast":

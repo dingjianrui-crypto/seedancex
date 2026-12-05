@@ -283,11 +283,16 @@ export const AIService = {
 
     await UserService.deductCredits(userId, estimatedCredit);
     const priority = creditTier.priority;
+    const usesOmniTaskType = capabilities.supportsOmniTaskType;
+    // The 2.5 series takes camera direction in the prompt, not camera_fixed.
+    const generationPrompt = usesOmniTaskType && camera_fixed
+      ? [normalizedPrompt, "Keep the camera fixed."].filter(Boolean).join("\n")
+      : normalizedPrompt;
 
     const payload = {
       model: seedanceModel,
       content: this.buildContent({
-        prompt: normalizedPrompt,
+        prompt: generationPrompt,
         mode: generationMode,
         images_list: images.map((reference) => reference.generationUrl),
         video_files: videos.map((reference) => reference.generationUrl),
@@ -299,7 +304,10 @@ export const AIService = {
       duration: requestDurationSeconds,
       seed: seedValue,
       watermark: false,
-      camera_fixed,
+      ...(!usesOmniTaskType ? { camera_fixed } : {}),
+      ...(usesOmniTaskType && (isVideoEditMode || generationMode === "reference-to-video")
+        ? { omni_reference_task_type: isVideoEditMode ? "edit" : "reference" }
+        : {}),
       priority,
       callback_url: webhookUrl,
     };

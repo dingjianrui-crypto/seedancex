@@ -46,23 +46,39 @@ const OUTPUT_DIMENSIONS = {
   },
   "4k": {
     "16:9": [3840, 2160],
-    "4:3": [3328, 2496],
+    "4:3": [3326, 2494],
     "1:1": [2880, 2880],
-    "3:4": [2496, 3328],
+    "3:4": [2494, 3326],
     "9:16": [2160, 3840],
-    "21:9": [4412, 1892],
+    "21:9": [4398, 1886],
   },
 };
 
+const SEEDANCE_2_5_480P_DIMENSIONS = {
+  "16:9": [854, 480],
+  "9:16": [480, 854],
+};
+
+// BytePlus rates per million tokens. RMB defaults for new options use the seeded FX rate.
 const DEFAULT_PRICES = {
   "seedance-2.5": {
     RMB: {
-      default: { "480p": 70, "720p": 70, "1080p": 77 },
-      withVideoInput: { "480p": 42, "720p": 42, "1080p": 46 },
+      default: { "480p": 70, "720p": 70, "1080p": 77, "4k": 31.819 },
+      withVideoInput: { "480p": 42, "720p": 42, "1080p": 46, "4k": 19.633 },
     },
     USD: {
-      default: { "480p": 10.339734, "720p": 10.339734, "1080p": 11.373708 },
-      withVideoInput: { "480p": 6.20384, "720p": 6.20384, "1080p": 6.794682 },
+      default: { "480p": 10.339734, "720p": 10.339734, "1080p": 11.373708, "4k": 4.7 },
+      withVideoInput: { "480p": 6.20384, "720p": 6.20384, "1080p": 6.794682, "4k": 2.9 },
+    },
+  },
+  "seedance-2.5-flash": {
+    RMB: {
+      default: { "480p": 47.39, "720p": 47.39 },
+      withVideoInput: { "480p": 29.111, "720p": 29.111 },
+    },
+    USD: {
+      default: { "480p": 7, "720p": 7 },
+      withVideoInput: { "480p": 4.3, "720p": 4.3 },
     },
   },
   "seedance-2.0": {
@@ -193,18 +209,22 @@ export function isSeedanceResolutionSupported({
 export function isSeedanceResolutionTierRestricted({ model, resolution }) {
   return (
     SEEDANCE_HIGH_RESOLUTIONS.includes(resolution) &&
-    !(model === "seedance-2.5" && resolution === "1080p")
+    model !== "seedance-2.5"
   );
 }
 
 export function getEstimatedVideoTokens({
+  model,
   duration,
   resolution,
   aspectRatio,
   hasVideoInput = false,
   inputVideoDuration = 0,
 }) {
-  const dimensions = OUTPUT_DIMENSIONS[resolution]?.[aspectRatio];
+  const seriesDimensions = resolution === "480p" && getSeedanceModelCapabilities(model)?.supportsOmniTaskType
+    ? SEEDANCE_2_5_480P_DIMENSIONS[aspectRatio]
+    : null;
+  const dimensions = seriesDimensions || OUTPUT_DIMENSIONS[resolution]?.[aspectRatio];
 
   if (!dimensions) {
     throw new Error("Unsupported resolution or aspect ratio");
@@ -246,6 +266,7 @@ export function getEstimatedSeedanceCreditCost({
   pricingConfig = DEFAULT_SEEDANCE_PRICING_CONFIG,
 }) {
   const totalTokens = getEstimatedVideoTokens({
+    model,
     duration,
     resolution,
     aspectRatio,

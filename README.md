@@ -67,6 +67,7 @@ Add variables under **Vercel → Project → Settings → Environment Variables*
 | **Seedance** | `ARK_API_KEY` | Volcengine/BytePlus API key. |
 | | `SEEDANCE_ENDPOINT` | Seedance API endpoint for the selected provider. |
 | | `SEEDANCE_2_5_MODEL` | Seedance 2.5 model ID; defaults to `doubao-seedance-2-5-260628`. |
+| | `SEEDANCE_2_5_FLASH_MODEL` | Seedance 2.5 Flash model or endpoint ID; defaults to `dreamina-seedance-2-5-flash-261115` for BytePlus. |
 | | `SEEDANCE_2_0_MODEL` | Standard Seedance model ID. |
 | | `SEEDANCE_2_0_FAST_MODEL` | Fast Seedance model ID. |
 | | `SEEDANCE_2_0_MINI_MODEL` | Mini Seedance model ID. |
