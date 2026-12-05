@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { signIn, useSession } from "next-auth/react";
@@ -29,16 +29,43 @@ function matchesFilter(creation, filter) {
   return true;
 }
 
-function ShowcasePoster({ poster }) {
-  const [failed, setFailed] = useState(false);
+function subscribeToMotionPreference(notify) {
+  const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  preference.addEventListener("change", notify);
+  return () => preference.removeEventListener("change", notify);
+}
+
+function PreviewVideo({ src }) {
+  const [playing, setPlaying] = useState(false);
+  return (
+    <video
+      src={src} muted playsInline autoPlay loop preload="none"
+      onPlaying={() => setPlaying(true)} onError={() => setPlaying(false)}
+      className={`absolute inset-0 h-full w-full object-cover ${playing ? "opacity-100" : "opacity-0"}`}
+    />
+  );
+}
+
+function ShowcasePreview({ poster, videoUrl, autoplay }) {
+  const container = useRef(null);
+  const [visible, setVisible] = useState(false);
+  const [posterFailed, setPosterFailed] = useState(false);
+
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      setVisible(entry.isIntersecting);
+    });
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <>
-      <div aria-hidden="true" className="absolute inset-0 bg-linear-to-br from-primary-500/15 via-glass-bg to-secondary-500/15" />
-      {poster && !failed && (
-        <Image src={poster} alt="" fill unoptimized loading="lazy" onError={() => setFailed(true)} className="object-cover transition-transform duration-700 group-hover:scale-[1.03]" />
+    <div ref={container} aria-hidden="true" className="absolute inset-0 overflow-hidden bg-linear-to-br from-primary-600/60 via-slate-800 to-secondary-500/50">
+      {poster && !posterFailed && (
+        <Image src={poster} alt="" fill unoptimized loading="lazy" onError={() => setPosterFailed(true)} className="object-cover" />
       )}
-    </>
+      {visible && autoplay && videoUrl && <PreviewVideo key={videoUrl} src={videoUrl} />}
+    </div>
   );
 }
 
@@ -50,6 +77,10 @@ export function FeaturedCreations({ watchLinks }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [ratingId, setRatingId] = useState(null);
+  const reducedMotion = useSyncExternalStore(subscribeToMotionPreference,
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => true);
+  const [previewOverride, setPreviewOverride] = useState(null);
+  const previewsEnabled = previewOverride ?? !reducedMotion;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -158,6 +189,11 @@ export function FeaturedCreations({ watchLinks }) {
             {filter}
           </button>
         ))}
+        {creations.length > 0 && (
+          <button type="button" onClick={() => setPreviewOverride(!previewsEnabled)} className="ml-auto shrink-0 rounded-full border border-glass-border px-4 py-2 text-xs text-foreground hover:bg-glass-hover">
+            {previewsEnabled ? "Pause previews" : "Play previews"}
+          </button>
+        )}
       </div>
 
       {error && <p className="mb-4 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-xs text-red-300">{error}</p>}
@@ -178,14 +214,14 @@ export function FeaturedCreations({ watchLinks }) {
                 className="group relative mb-3 break-inside-avoid overflow-hidden rounded-xl border border-white/10 bg-black shadow-lg shadow-black/20"
                 style={{ aspectRatio: ratio }}
               >
-                <ShowcasePoster key={creation.poster} poster={creation.poster} />
+                <ShowcasePreview key={creation.poster} poster={creation.poster} videoUrl={creation.videoUrl} autoplay={previewsEnabled && !selectedCreation} />
                 <button
                   type="button"
                   onClick={() => setSelectedCreation(creation)}
-                  className="absolute inset-0 z-10 flex h-full w-full items-center justify-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-400"
+                  className="group/play absolute inset-0 z-10 flex h-full w-full cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-400"
                   aria-label={`Play video: ${creation.prompt}`}
                 >
-                  <span aria-hidden="true" className="grid size-12 place-items-center rounded-full border border-white/20 bg-black/60 text-white transition-transform group-hover:scale-110">
+                  <span aria-hidden="true" className="grid size-12 place-items-center rounded-full border border-white/20 bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible/play:opacity-100 motion-reduce:transition-none">
                     <FaPlay className="text-sm" />
                   </span>
                 </button>
