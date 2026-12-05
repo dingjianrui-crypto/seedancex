@@ -44,7 +44,7 @@ export async function POST(req) {
 
     return NextResponse.json({
       ...result,
-      metadata: { prompt, mode, aspect_ratio, resolution },
+      metadata: { prompt, mode, aspect_ratio: result.aspect_ratio, resolution },
     });
   } catch (error) {
     if (error.message === "Insufficient credits") {

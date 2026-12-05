@@ -13,7 +13,11 @@ import {
   isSeedanceResolutionSupported,
 } from "@/lib/seedance-pricing";
 import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
-import { getSeedanceModelCapabilities } from "@/lib/seedance-models";
+import {
+  getSeedanceAspectRatioOptions,
+  getSeedanceModelCapabilities,
+  getSeedanceRequestAspectRatio,
+} from "@/lib/seedance-models";
 
 /**
  * Service to manage AI generations and interactions.
@@ -105,9 +109,16 @@ export const AIService = {
     const capabilities = getSeedanceModelCapabilities(modelKey);
     const normalizedPrompt = String(prompt || "").trim();
     const isVideoEditMode = generationMode === "edit-video";
-    const requestAspectRatio = isVideoEditMode ? "adaptive" : aspect_ratio;
+    const requestAspectRatio = getSeedanceRequestAspectRatio(
+      modelKey,
+      generationMode,
+      aspect_ratio,
+    );
     const requestDurationSeconds = isVideoEditMode ? -1 : durationSeconds;
-    const billingAspectRatio = isVideoEditMode ? "16:9" : aspect_ratio;
+    // Adaptive output dimensions are unknown until generation completes.
+    // Use the same estimate as video editing; actual usage is reconciled later.
+    const billingAspectRatio =
+      requestAspectRatio === "adaptive" ? "16:9" : requestAspectRatio;
     const billingDurationSeconds = isVideoEditMode
       ? capabilities?.duration.max
       : durationSeconds;
@@ -121,7 +132,11 @@ export const AIService = {
     if (isVideoEditMode && !capabilities.supportsVideoEdit) {
       throw new Error(`${modelKey} does not support video editing`);
     }
-    if (!isVideoEditMode && !capabilities.aspectRatios.includes(aspect_ratio)) {
+    if (
+      !getSeedanceAspectRatioOptions(modelKey, generationMode).includes(
+        requestAspectRatio,
+      )
+    ) {
       throw new Error(`${aspect_ratio} is not supported by ${modelKey}`);
     }
     if (!capabilities.resolutions.includes(resolution)) {
@@ -347,7 +362,7 @@ export const AIService = {
       throw error;
     }
 
-    return { request_id };
+    return { request_id, aspect_ratio: requestAspectRatio };
   },
 
   async edit(userId, params) {

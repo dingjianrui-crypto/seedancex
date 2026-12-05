@@ -5,8 +5,9 @@ export const SEEDANCE_MODEL_CAPABILITIES = {
     referenceLimits: { image: 30, video: 10, audio: 10 },
     supportsAudioOnly: true,
     supportsVideoEdit: true,
+    requiresAdaptiveImageRatio: true,
     resolutions: ["480p", "720p", "1080p"],
-    aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "3:2", "2:3"],
+    aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"],
   },
   "seedance-2.0": {
     label: "Seedance 2.0",
@@ -43,6 +44,28 @@ export const SEEDANCE_HIGH_RESOLUTIONS = ["1080p", "4k"];
 
 export function getSeedanceModelCapabilities(model) {
   return SEEDANCE_MODEL_CAPABILITIES[model] || null;
+}
+
+// BytePlus Create Video Generation Task API: 2.5 first-frame tasks must
+// preserve the first image's ratio. The 2.0 series also allows fixed ratios.
+export function requiresSeedanceAdaptiveRatio(model, mode) {
+  return (
+    mode === "edit-video" ||
+    (mode === "image-to-video" &&
+      getSeedanceModelCapabilities(model)?.requiresAdaptiveImageRatio === true)
+  );
+}
+
+export function getSeedanceRequestAspectRatio(model, mode, aspectRatio = "16:9") {
+  return requiresSeedanceAdaptiveRatio(model, mode) ? "adaptive" : aspectRatio;
+}
+
+export function getSeedanceAspectRatioOptions(model, mode) {
+  const capabilities = getSeedanceModelCapabilities(model);
+  if (!capabilities) return [];
+  return requiresSeedanceAdaptiveRatio(model, mode)
+    ? ["adaptive"]
+    : [...capabilities.aspectRatios, "adaptive"];
 }
 
 export function getSeedanceDurationOptions(model) {

@@ -30,7 +30,10 @@ import {
 } from "@/lib/seedance-pricing";
 import {
   getSeedanceDurationOptions,
+  getSeedanceAspectRatioOptions,
   getSeedanceModelCapabilities,
+  getSeedanceRequestAspectRatio,
+  requiresSeedanceAdaptiveRatio,
 } from "@/lib/seedance-models";
 import { hasPremiumAssetsAccess } from "@/lib/premium-assets";
 import {
@@ -46,8 +49,7 @@ const ASPECT_RATIOS = [
   { label: "16:9", value: "16:9" },
   { label: "9:16", value: "9:16" },
   { label: "21:9", value: "21:9" },
-  { label: "3:2", value: "3:2" },
-  { label: "2:3", value: "2:3" },
+  { label: "Adaptive", value: "adaptive" },
 ];
 
 const RESOLUTIONS = SEEDANCE_RESOLUTION_OPTIONS.map((resolution) => ({
@@ -194,7 +196,13 @@ export default function Home() {
     label: `${value} Seconds`,
   }));
   const aspectRatioOptions = ASPECT_RATIOS.filter((option) =>
-    modelCapabilities.aspectRatios.includes(option.value),
+    getSeedanceAspectRatioOptions(model, mode).includes(option.value),
+  );
+  const requiresAdaptiveRatio = requiresSeedanceAdaptiveRatio(model, mode);
+  const requestAspectRatio = getSeedanceRequestAspectRatio(
+    model,
+    mode,
+    aspectRatio,
   );
   const creditTier = session?.user?.creditTier || "basic";
   const hasAssetsAccess = hasPremiumAssetsAccess(creditTier);
@@ -687,7 +695,7 @@ export default function Home() {
         body: JSON.stringify({
           mode,
           prompt,
-          aspect_ratio: isEditVideoMode ? "adaptive" : aspectRatio,
+          aspect_ratio: requestAspectRatio,
           resolution: effectiveResolution,
           duration: isEditVideoMode ? -1 : duration,
           model,
@@ -755,7 +763,7 @@ export default function Home() {
     if (duration < nextCapabilities.duration.min) {
       setDuration(nextCapabilities.duration.min);
     }
-    if (!nextCapabilities.aspectRatios.includes(aspectRatio)) {
+    if (!getSeedanceAspectRatioOptions(nextModel).includes(aspectRatio)) {
       setAspectRatio("16:9");
     }
     if (
@@ -781,7 +789,8 @@ export default function Home() {
   const estimatedDuration = isEditVideoMode
     ? modelCapabilities.duration.max
     : duration;
-  const estimatedAspectRatio = isEditVideoMode ? "16:9" : aspectRatio;
+  const estimatedAspectRatio =
+    requestAspectRatio === "adaptive" ? "16:9" : requestAspectRatio;
   const estimatedCredit = getEstimatedSeedanceCreditCost({
     duration: estimatedDuration,
     resolution: effectiveResolution,
@@ -1449,13 +1458,23 @@ export default function Home() {
               )}
 
               <div className="grid grid-cols-2 gap-3 border-t border-glass-border pt-5">
-                {!isEditVideoMode && (
+                {!requiresAdaptiveRatio && (
                   <CustomSelect
                     label="Aspect Ratio"
                     value={aspectRatio}
                     options={aspectRatioOptions}
                     onChange={setAspectRatio}
                   />
+                )}
+                {requiresAdaptiveRatio && !isEditVideoMode && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-medium text-muted uppercase tracking-wider">
+                      Aspect Ratio
+                    </label>
+                    <div className="rounded-md border border-glass-border bg-white/[0.055] px-3 py-2 text-xs font-medium text-foreground">
+                      Follows first image
+                    </div>
+                  </div>
                 )}
                 <CustomSelect
                   label="Resolution"
@@ -1609,7 +1628,7 @@ export default function Home() {
               </div>
               <div className="hidden items-center gap-2 sm:flex">
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
-                  {isEditVideoMode ? "adaptive" : aspectRatio}
+                  {requestAspectRatio}
                 </span>
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
                   {effectiveResolution}

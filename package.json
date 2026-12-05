@@ -11,6 +11,7 @@
     "vercel-build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:seedance": "node --experimental-vm-modules --test tests/seedance-ratio.test.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {
