@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Seedance X</title>
+  <defs>
+    <linearGradient id="forest" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#040805"/>
+      <stop offset=".52" stop-color="#071407"/>
+      <stop offset="1" stop-color="#020402"/>
+    </linearGradient>
+    <linearGradient id="accent" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#b7ff3c"/>
+      <stop offset="1" stop-color="#00f5a0"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="url(#forest)" stroke="#b7ff3c" stroke-opacity=".3" stroke-width="2"/>
+  <path d="M45 17C40 13 29 12 23 16C15 21 18 29 27 31L36 33C47 36 48 44 40 49C33 53 22 51 17 46" fill="none" stroke="url(#accent)" stroke-width="8" stroke-linecap="round"/>
+</svg>

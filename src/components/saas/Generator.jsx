@@ -1047,9 +1047,9 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="grid gap-2 sm:grid-cols-2 lg:shrink-0">
               {MODELS.filter(({ value }) => pricingConfig.models[value]?.discountPercent > 0).map(({ value, label }) => (
-                <span key={value} className="rounded-lg bg-primary-500/10 px-4 py-3 text-xs font-semibold text-primary-500">
+                <span key={value} className="rounded-lg bg-primary-500/10 px-4 py-3 text-center text-xs font-semibold text-primary-500">
                   {label}: {pricingConfig.models[value].discountPercent}% off
                 </span>
               ))}
