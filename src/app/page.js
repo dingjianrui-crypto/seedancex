@@ -1,4 +1,9 @@
+import { AdvancedCapabilities } from "@/components/saas/AdvancedCapabilities";
 import Generator from "@/components/saas/Generator";
+import { HomeHero } from "@/components/saas/HomeHero";
+import { SeedanceTechnology } from "@/components/saas/SeedanceTechnology";
+import { VideoCreationCallout } from "@/components/saas/VideoCreationCallout";
+import { VideoCreationSteps } from "@/components/saas/VideoCreationSteps";
 import { publicMetadata } from "@/lib/seo";
 import { listPublicClips } from "@/lib/server/showcase";
 
@@ -8,5 +13,15 @@ export const metadata = publicMetadata("/", "AI Video Generator from Text and Im
 
 export default async function Home() {
   const clips = await listPublicClips();
-  return <Generator watchLinks={clips.map(({ creationId, slug, title }) => ({ creationId, slug, title }))} />;
+  return (
+    <Generator
+      hero={<HomeHero />}
+      technology={<SeedanceTechnology />}
+      watchLinks={clips.map(({ creationId, slug, title }) => ({ creationId, slug, title }))}
+    >
+      <AdvancedCapabilities />
+      <VideoCreationSteps />
+      <VideoCreationCallout />
+    </Generator>
+  );
 }

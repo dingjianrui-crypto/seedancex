@@ -172,7 +172,7 @@ function CustomSelect({ label, value, options, onChange, icon: Icon }) {
   );
 }
 
-export default function Generator({ watchLinks }) {
+export default function Generator({ watchLinks, hero, technology, children }) {
   const { data: session } = useSession();
 
   // Mode State
@@ -965,7 +965,8 @@ export default function Generator({ watchLinks }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(circle_at_50%_0%,rgba(183,255,60,0.2),transparent_58%)]" />
 
       <main className="relative mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
-        <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        {hero}
+        <section id="video-generator" aria-labelledby="video-generator-title" className="grid scroll-mt-5 gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -976,9 +977,9 @@ export default function Generator({ watchLinks }) {
               Universal Engine
             </div>
             <div className="space-y-3">
-              <h1 className="max-w-3xl text-4xl font-semibold leading-[1.04] text-foreground md:text-6xl">
+              <h2 id="video-generator-title" className="max-w-3xl text-3xl font-semibold leading-tight text-foreground md:text-4xl">
                 Generate AI video from text and images
-              </h1>
+              </h2>
               <p className="max-w-2xl text-sm leading-7 text-muted md:text-base">
                 Choose a model, add a prompt or reference image, and check the credit estimate before generating.
               </p>
@@ -1666,20 +1667,9 @@ export default function Generator({ watchLinks }) {
             </div>
           </div>
         </section>
-        <section aria-labelledby="portrait-example" className="mt-8 rounded-xl border border-glass-border p-5">
-          <h2 id="portrait-example" className="text-xl font-semibold">Can I animate a portrait image without changing its framing?</h2>
-          <div className="mt-4 flex flex-wrap items-center gap-5">
-            <Image src="/examples/portrait-sailboat.png" width={90} height={160} alt="A triangular sail above blue waves in a tall portrait frame" />
-            <div className="max-w-xl space-y-2 text-sm">
-              <p>Choose Image, then upload the <a href="/examples/portrait-sailboat.png" download className="underline">portrait sailboat image</a> as the first frame. Select Seedance 2.5, 720p and 5 seconds. This model uses the input ratio in first-frame mode, so the 9:16 composition stays vertical.</p>
-              <p>Try this prompt: “Keep the camera fixed. Let the sailboat rock gently as waves move past the hull.” Check the credit estimate, then generate to see your result.</p>
-              {watchLinks.some(({ slug }) => slug === "portrait-sailboat") && (
-                <Link href="/showcase/portrait-sailboat" className="text-primary-400 underline">Watch the generated sailboat example</Link>
-              )}
-            </div>
-          </div>
-        </section>
+        {technology}
         <FeaturedCreations watchLinks={watchLinks} />
+        {children}
       </main>
       {hasAssetsAccess && (
         <ManagedAssetPicker
