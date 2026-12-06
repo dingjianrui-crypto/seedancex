@@ -32,6 +32,8 @@ import {
 import {
   getSeedanceDurationOptions,
   getSeedanceAspectRatioOptions,
+  getSeedanceEditMediaDurationError,
+  getSeedanceEditReferenceLimits,
   getSeedanceModelCapabilities,
   getSeedanceRequestAspectRatio,
   requiresSeedanceAdaptiveRatio,
@@ -63,29 +65,31 @@ const MODELS = SEEDANCE_MODEL_OPTIONS.map((model) => ({
   label: getSeedanceModelCapabilities(model).label,
 }));
 const IMAGE_TO_VIDEO_MAX_IMAGES = 2;
-const EDIT_VIDEO_MAX_FILES = 1;
-const EDIT_VIDEO_DURATION_MIN_SECONDS = 4;
-const EDIT_VIDEO_DURATION_MAX_SECONDS = 30;
+const REFERENCE_MEDIA_ACCEPT = ".png,.jpg,.jpeg,.mp4,.mov,.mp3,.wav";
 
 function formatUploadSize(bytes) {
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }
 
-function getLocalVideoDuration(file) {
+function readMediaDuration(type, source) {
   return new Promise((resolve) => {
-    const video = document.createElement("video");
-    const objectUrl = URL.createObjectURL(file);
+    const media = document.createElement(type);
+    const objectUrl = typeof source === "string" ? null : URL.createObjectURL(source);
+    const finish = (duration) => {
+      clearTimeout(timeout);
+      media.onloadedmetadata = null;
+      media.onerror = null;
+      media.removeAttribute("src");
+      media.load();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      resolve(Number.isFinite(duration) ? duration : null);
+    };
+    const timeout = setTimeout(() => finish(null), 5000);
 
-    video.preload = "metadata";
-    video.onloadedmetadata = () => {
-      URL.revokeObjectURL(objectUrl);
-      resolve(video.duration);
-    };
-    video.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      resolve(null);
-    };
-    video.src = objectUrl;
+    media.preload = "metadata";
+    media.onloadedmetadata = () => finish(media.duration);
+    media.onerror = () => finish(null);
+    media.src = objectUrl || source;
   });
 }
 
@@ -107,7 +111,7 @@ function getAvailableResolutionOptions(model, creditTier, pricingConfig) {
   );
 }
 
-function CustomSelect({ label, value, options, onChange, icon: Icon }) {
+function CustomSelect({ label, value, options, onChange, icon: Icon, disabled }) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef(null);
 
@@ -130,7 +134,8 @@ function CustomSelect({ label, value, options, onChange, icon: Icon }) {
       <div className="relative">
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="w-full flex items-center justify-between px-3 py-2 bg-glass-bg border border-glass-border rounded-md text-xs font-medium text-foreground hover:bg-glass-hover transition-colors outline-none"
+          disabled={disabled}
+          className="w-full flex items-center justify-between px-3 py-2 bg-glass-bg border border-glass-border rounded-md text-xs font-medium text-foreground hover:bg-glass-hover transition-colors outline-none disabled:opacity-50"
         >
           <div className="flex items-center gap-2">
             {Icon && <Icon className="text-primary-500 text-[10px]" />}
@@ -191,7 +196,12 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     DEFAULT_SEEDANCE_PRICING_CONFIG,
   );
   const modelCapabilities = getSeedanceModelCapabilities(model);
-  const referenceLimits = modelCapabilities.referenceLimits;
+  const isEditVideoMode = mode === "edit-video";
+  const isMixedMediaEdit = isEditVideoMode && modelCapabilities.supportsOmniTaskType;
+  const usesReferencePrompt = mode === "reference-to-video" || isMixedMediaEdit;
+  const referenceLimits = isEditVideoMode
+    ? getSeedanceEditReferenceLimits(model)
+    : modelCapabilities.referenceLimits;
   const durationOptions = getSeedanceDurationOptions(model).map((value) => ({
     value,
     label: `${value} Seconds`,
@@ -207,7 +217,6 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   );
   const creditTier = session?.user?.creditTier || "basic";
   const hasAssetsAccess = hasPremiumAssetsAccess(creditTier);
-  const isEditVideoMode = mode === "edit-video";
   const availableResolutions = getAvailableResolutionOptions(
     model,
     creditTier,
@@ -373,30 +382,20 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       previewUrl: asset.previewUrl,
       name: asset.name,
     };
-    const isEditMode = mode === "edit-video";
     const imageLimit =
       mode === "image-to-video"
         ? IMAGE_TO_VIDEO_MAX_IMAGES
         : referenceLimits.image;
-    const videoLimit = isEditMode
-      ? EDIT_VIDEO_MAX_FILES
-      : referenceLimits.video;
-
-    if (isEditMode && type !== "video") {
-      setError("Edit Video accepts one video clip.");
-      setAssetPickerType(null);
-      return;
-    }
 
     if (type === "image" && imagesList.length < imageLimit) {
-      setImagesList([...imagesList, reference]);
-    } else if (type === "video" && videoFiles.length < videoLimit) {
-      setVideoFiles([...videoFiles, reference]);
+      setImagesList((items) => [...items, reference]);
+    } else if (type === "video" && videoFiles.length < referenceLimits.video) {
+      setVideoFiles((items) => [...items, reference]);
     } else if (
       type === "audio" &&
       audioFiles.length < referenceLimits.audio
     ) {
-      setAudioFiles([...audioFiles, reference]);
+      setAudioFiles((items) => [...items, reference]);
     } else {
       setError(`The ${type} reference limit has been reached.`);
       setAssetPickerType(null);
@@ -411,41 +410,17 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   };
 
   const addUploadedReference = (type, url) => {
-    const isEditMode = mode === "edit-video";
-    const videoLimit = isEditMode
-      ? EDIT_VIDEO_MAX_FILES
-      : referenceLimits.video;
-
-    if (isEditMode && type !== "video") {
-      setError("Edit Video accepts one video clip.");
-      return false;
-    }
-
-    if (type === "image" && imagesList.length < referenceLimits.image) {
-      setImagesList([...imagesList, url]);
-    } else if (type === "video" && videoFiles.length < videoLimit) {
-      setVideoFiles([...videoFiles, url]);
-    } else if (
-      type === "audio" &&
-      audioFiles.length < referenceLimits.audio
-    ) {
-      setAudioFiles([...audioFiles, url]);
-    } else {
-      setError(`The ${type} reference limit has been reached.`);
-      return false;
-    }
-
-    setReferenceItems((items) => [...items, createReferenceItem(type, url)]);
-    return true;
+    const setReferences = { image: setImagesList, video: setVideoFiles, audio: setAudioFiles }[type];
+    const item = createReferenceItem(type, url);
+    setReferences((items) => [...items, url]);
+    setReferenceItems((items) => [...items, item]);
   };
 
   const handleModeChange = (nextMode) => {
     setMode(nextMode);
 
-    if (nextMode !== "reference-to-video") {
-      setReferencePickerOpen(false);
-      setReferenceTriggerIndex(null);
-    }
+    setReferencePickerOpen(false);
+    setReferenceTriggerIndex(null);
 
     if (nextMode === "image-to-video") {
       setImagesList((items) => items.slice(0, IMAGE_TO_VIDEO_MAX_IMAGES));
@@ -468,7 +443,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     setPrompt(nextPrompt);
 
     if (
-      mode === "reference-to-video" &&
+      usesReferencePrompt &&
       nextPrompt[cursorPosition - 1] === "@"
     ) {
       setReferenceTriggerIndex(cursorPosition - 1);
@@ -566,70 +541,57 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   };
 
   const handleReferenceUpload = async (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!files.length) return;
     if (!session) {
       signIn();
       return;
     }
 
-    const type = getReferenceUploadType(file.name);
-
-    if (!type) {
-      setError("Upload a supported image, video, or audio file.");
-      if (referenceInputRef.current) referenceInputRef.current.value = "";
-      return;
-    }
-    if (isEditVideoMode && type !== "video") {
-      setError("Edit Video accepts one MP4 or MOV clip.");
-      if (referenceInputRef.current) referenceInputRef.current.value = "";
-      return;
-    }
-    if (isEditVideoMode) {
-      const videoDuration = await getLocalVideoDuration(file);
-      if (
-        videoDuration &&
-        (videoDuration < EDIT_VIDEO_DURATION_MIN_SECONDS ||
-          videoDuration > EDIT_VIDEO_DURATION_MAX_SECONDS)
-      ) {
-        setError(
-          `Edit Video requires a ${EDIT_VIDEO_DURATION_MIN_SECONDS}-${EDIT_VIDEO_DURATION_MAX_SECONDS} second input video.`,
-        );
-        if (referenceInputRef.current) referenceInputRef.current.value = "";
+    const counts = { image: imagesList.length, video: videoFiles.length, audio: audioFiles.length };
+    const uploads = [];
+    for (const file of files) {
+      const type = getReferenceUploadType(file.name);
+      if (!type || !referenceLimits[type]) {
+        setError(`Unsupported reference file: ${file.name}.`);
         return;
       }
-    }
-    if (file.size > REFERENCE_UPLOAD_MAX_BYTES) {
-      setError(
-        `Upload a file under ${formatUploadSize(REFERENCE_UPLOAD_MAX_BYTES)}.`,
-      );
-      if (referenceInputRef.current) referenceInputRef.current.value = "";
-      return;
-    }
-    if (
-      (type === "image" && imagesList.length >= referenceLimits.image) ||
-      (type === "video" &&
-        videoFiles.length >=
-          (isEditVideoMode ? EDIT_VIDEO_MAX_FILES : referenceLimits.video)) ||
-      (type === "audio" && audioFiles.length >= referenceLimits.audio)
-    ) {
-      setError(`The ${type} reference limit has been reached.`);
-      return;
+      if (++counts[type] > referenceLimits[type]) {
+        setError(`This model allows up to ${referenceLimits[type]} ${type} references in this mode.`);
+        return;
+      }
+      const maxBytes = isMixedMediaEdit && type === "audio"
+        ? Math.min(REFERENCE_UPLOAD_MAX_BYTES, 15 * 1024 * 1024)
+        : REFERENCE_UPLOAD_MAX_BYTES;
+      if (file.size > maxBytes) {
+        setError(`${file.name} exceeds the ${formatUploadSize(maxBytes)} upload limit.`);
+        return;
+      }
+      uploads.push({ file, type });
     }
 
     try {
       setIsUploadingReference(true);
       setError(null);
-      const blob = await uploadUserMediaFile(file);
-      if (blob.url) {
-        addUploadedReference(type, blob.url);
+      if (isEditVideoMode) {
+        for (const type of ["video", "audio"]) {
+          const durations = await Promise.all(uploads
+            .filter((entry) => entry.type === type)
+            .map(({ file }) => readMediaDuration(type, file)));
+          const durationError = getSeedanceEditMediaDurationError(type, durations);
+          if (durationError) throw new Error(durationError);
+        }
+      }
+      for (const { file, type } of uploads) {
+        const blob = await uploadUserMediaFile(file);
+        if (blob.url) addUploadedReference(type, blob.url);
       }
     } catch (uploadError) {
       console.error("[REFERENCE_UPLOAD_ERROR]", uploadError);
       setError(uploadError.message || "Reference upload failed.");
     } finally {
       setIsUploadingReference(false);
-      if (referenceInputRef.current) referenceInputRef.current.value = "";
     }
   };
 
@@ -649,8 +611,12 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       setError("Please add at least one reference image.");
       return;
     }
-    if (mode === "edit-video" && videoFiles.length !== EDIT_VIDEO_MAX_FILES) {
-      setError("Edit Video requires exactly one video clip.");
+    if (isEditVideoMode && videoFiles.length === 0) {
+      setError("Edit Video requires at least one video clip.");
+      return;
+    }
+    if (isEditVideoMode && !referencesWithinLimits) {
+      setError(editLimitMessage);
       return;
     }
     if (mode === "reference-to-video" && !referencesWithinLimits) {
@@ -668,25 +634,33 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     }
 
     try {
-      const orderedImagesList =
-        mode === "edit-video"
-          ? []
-          : getOrderedReferenceUrls("image", imagesList).map(
-              getGenerationReference,
-            );
+      const orderedImagesList = isLegacyEdit
+        ? []
+        : getOrderedReferenceUrls("image", imagesList).map(getGenerationReference);
       const orderedVideoFiles = getOrderedReferenceUrls(
         "video",
         videoFiles,
       ).map(getGenerationReference);
-      const orderedAudioFiles =
-        mode === "edit-video"
-          ? []
-          : getOrderedReferenceUrls("audio", audioFiles).map(
-              getGenerationReference,
-            );
+      const orderedAudioFiles = isLegacyEdit
+        ? []
+        : getOrderedReferenceUrls("audio", audioFiles).map(getGenerationReference);
 
       setLoading(true);
       setError(null);
+      if (isMixedMediaEdit) {
+        setStatusMessage("Checking reference media...");
+        const results = await Promise.all([
+          ["video", videoFiles],
+          ["audio", audioFiles],
+        ].map(async ([type, references]) => {
+          const durations = await Promise.all(references.map((reference) =>
+            readMediaDuration(type, getReferencePreviewUrl(reference)),
+          ));
+          return getSeedanceEditMediaDurationError(type, durations);
+        }));
+        const durationError = results.find(Boolean);
+        if (durationError) throw new Error(durationError);
+      }
       setResultUrl(null);
       setStatusMessage("Starting generation...");
 
@@ -747,6 +721,8 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     setModel(nextModel);
     const nextCapabilities = getSeedanceModelCapabilities(nextModel);
     const nextLimits = nextCapabilities.referenceLimits;
+    setReferencePickerOpen(false);
+    setReferenceTriggerIndex(null);
     const nextAvailableResolutions = getAvailableResolutionOptions(
       nextModel,
       creditTier,
@@ -768,14 +744,17 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       setAspectRatio("16:9");
     }
     if (
-      imagesList.length > nextLimits.image ||
-      videoFiles.length > nextLimits.video ||
-      audioFiles.length > nextLimits.audio
+      mode === "reference-to-video" && (
+        imagesList.length > nextLimits.image ||
+        videoFiles.length > nextLimits.video ||
+        audioFiles.length > nextLimits.audio
+      )
     ) {
       setError(
         `${nextCapabilities.label} allows ${nextLimits.image} images, ${nextLimits.video} videos, and ${nextLimits.audio} audio files. Remove the excess references before generating.`,
       );
     } else if (
+      mode === "reference-to-video" &&
       !nextCapabilities.supportsAudioOnly &&
       audioFiles.length > 0 &&
       imagesList.length === 0 &&
@@ -806,10 +785,18 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   const activeMode = MODES.find((m) => m.id === mode) || MODES[0];
   const referenceCount =
     imagesList.length + videoFiles.length + audioFiles.length;
+  const isLegacyEdit = isEditVideoMode && !isMixedMediaEdit;
   const referencesWithinLimits =
-    imagesList.length <= referenceLimits.image &&
     videoFiles.length <= referenceLimits.video &&
-    audioFiles.length <= referenceLimits.audio;
+    (isLegacyEdit || (
+      imagesList.length <= referenceLimits.image &&
+      audioFiles.length <= referenceLimits.audio
+    ));
+  const editLimitMessage = isLegacyEdit
+    ? "This model supports one source video. Remove extra videos before generating."
+    : `${modelCapabilities.label} supports up to ${referenceLimits.image} images, ${referenceLimits.video} videos, and ${referenceLimits.audio} audio clips. Remove excess references before generating.`;
+  const canAddReference = videoFiles.length < referenceLimits.video ||
+    (!isLegacyEdit && (imagesList.length < referenceLimits.image || audioFiles.length < referenceLimits.audio));
   const referenceCombinationSupported =
     modelCapabilities.supportsAudioOnly ||
     imagesList.length > 0 ||
@@ -818,7 +805,8 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     !loading &&
     ((mode === "text-to-video" && prompt.trim()) ||
       (mode === "image-to-video" && imagesList.length > 0) ||
-      (isEditVideoMode && prompt.trim() && videoFiles.length === 1) ||
+      (isEditVideoMode && !isUploadingReference && prompt.trim() &&
+        videoFiles.length > 0 && referencesWithinLimits) ||
       (mode === "reference-to-video" &&
         referenceCount > 0 &&
         referencesWithinLimits &&
@@ -856,7 +844,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   );
                   removeReferenceItem("image", index);
                 }}
-                className="absolute right-1.5 top-1.5 hidden rounded bg-red-500/90 p-1 text-white group-hover:flex"
+                className="absolute right-1.5 top-1.5 flex rounded bg-red-500/90 p-1 text-white pointer-fine:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 aria-label={`Remove image ${index + 1}`}
               >
                 <FaTrash className="text-[10px]" />
@@ -899,7 +887,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   );
                   removeReferenceItem("video", index);
                 }}
-                className="absolute right-1.5 top-1.5 hidden rounded bg-red-500/90 p-1 text-white group-hover:flex"
+                className="absolute right-1.5 top-1.5 flex rounded bg-red-500/90 p-1 text-white pointer-fine:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                 aria-label={`Remove video ${index + 1}`}
               >
                 <FaTrash className="text-[10px]" />
@@ -1086,6 +1074,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   <button
                     key={m.id}
                     onClick={() => handleModeChange(m.id)}
+                    disabled={isUploadingReference}
                     className={`flex min-h-11 items-center justify-center gap-2 rounded-md px-2 text-xs font-semibold transition-all ${
                       mode === m.id
                         ? "bg-[linear-gradient(135deg,var(--secondary-500),var(--primary-500))] text-white shadow-lg shadow-secondary-500/15"
@@ -1119,14 +1108,16 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                     placeholder={
                       mode === "reference-to-video"
                         ? "Type @ to reference uploaded files...\nExample: @video1 in the style of @image1 with @audio1"
-                        : mode === "edit-video"
-                          ? "Describe how the selected video should be changed..."
-                          : "Describe camera motion, scene, subject, and visual atmosphere..."
+                        : isMixedMediaEdit
+                          ? "Describe the edit and type @ to pick a reference.\nExample: Replace the character in @video1 with the character in @image1."
+                          : isEditVideoMode
+                            ? "Describe how the selected video should be changed..."
+                            : "Describe camera motion, scene, subject, and visual atmosphere..."
                     }
                     className="h-40 w-full resize-none rounded-lg border border-glass-border bg-white/[0.055] p-4 text-sm leading-6 text-foreground outline-none transition-colors placeholder:text-muted/60 focus:border-secondary-500/60 custom-scrollbar"
                   />
                   <AnimatePresence>
-                    {mode === "reference-to-video" && referencePickerOpen && (
+                    {usesReferencePrompt && referencePickerOpen && (
                       <motion.div
                         initial={{ opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -1154,10 +1145,8 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                                 <button
                                   key={option.id}
                                   type="button"
-                                  onMouseDown={(event) => {
-                                    event.preventDefault();
-                                    insertReferenceToken(option);
-                                  }}
+                                  onMouseDown={(event) => event.preventDefault()}
+                                  onClick={() => insertReferenceToken(option)}
                                   className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors hover:bg-glass-hover"
                                 >
                                   <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-secondary-500/20 bg-secondary-500/10 text-secondary-500">
@@ -1240,17 +1229,28 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                 </div>
               )}
 
-              {mode === "reference-to-video" && (
+              {(mode === "reference-to-video" || isEditVideoMode) && (
                 <div className="space-y-5 border-t border-glass-border pt-5">
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
                       <label className="text-[10px] font-semibold uppercase text-muted">
-                        Reference Media
+                        {isLegacyEdit ? "Source Video" : "Reference Media"}
                       </label>
                       <span className="text-[10px] font-medium text-muted">
-                        {referenceCount} selected
+                        {isLegacyEdit ? `${videoFiles.length}/${referenceLimits.video}` : `${referenceCount} selected`}
                       </span>
                     </div>
+                    {isMixedMediaEdit && (
+                      <p className="text-[11px] leading-relaxed text-muted">
+                        Add at least one video (4–30 seconds each). Images and audio are optional. Videos and audio clips each have a separate 30-second total limit. Use @video1, @video2, and so on to name the video to edit.
+                      </p>
+                    )}
+                    {isLegacyEdit && (imagesList.length > 0 || audioFiles.length > 0) && (
+                      <p className="text-[11px] text-muted">Existing images and audio won’t be sent in Edit mode with this model.</p>
+                    )}
+                    {isEditVideoMode && !referencesWithinLimits && (
+                      <p role="alert" className="text-xs text-red-400">{editLimitMessage}</p>
+                    )}
                     <div
                       className={`grid gap-2 ${hasAssetsAccess ? "grid-cols-2" : "grid-cols-1"}`}
                     >
@@ -1258,7 +1258,8 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                         type="file"
                         ref={referenceInputRef}
                         hidden
-                        accept=".png,.jpg,.jpeg,.mp4,.mov,.mp3,.wav"
+                        accept={isLegacyEdit ? ".mp4,.mov" : REFERENCE_MEDIA_ACCEPT}
+                        multiple={isMixedMediaEdit}
                         onChange={handleReferenceUpload}
                       />
                       <button
@@ -1269,9 +1270,9 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                           }
                           referenceInputRef.current?.click();
                         }}
-                        disabled={isUploadingReference}
+                        disabled={isUploadingReference || !canAddReference}
                         className="flex h-10 items-center justify-center gap-2 rounded-md border border-secondary-500/25 bg-secondary-500/10 px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950 disabled:opacity-50"
-                        aria-label="Upload reference media"
+                        aria-label={isLegacyEdit ? "Upload source video" : "Upload reference media"}
                       >
                         {isUploadingReference ? (
                           <div className="h-4 w-4 rounded-full border-2 border-secondary-500 border-t-transparent animate-spin" />
@@ -1282,122 +1283,8 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                       </button>
                       {hasAssetsAccess && (
                         <button
-                          onClick={() => setAssetPickerType("All")}
-                          className="flex h-10 items-center justify-center gap-2 rounded-md border border-glass-border bg-white/[0.055] px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950"
-                        >
-                          <FaFolderOpen />
-                          My Assets
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-[10px] font-semibold uppercase text-muted">
-                        Images
-                      </label>
-                      <span className="text-[10px] font-medium text-muted">
-                        {imagesList.length}/{referenceLimits.image}
-                      </span>
-                    </div>
-                    {imagesList.length === 0 && (
-                      <p className="text-[11px] text-muted">
-                        No image references selected.
-                      </p>
-                    )}
-                    {renderImageReferences("uploaded")}
-                    {hasAssetsAccess &&
-                      renderImageReferences("managed", "My Assets")}
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-[10px] font-semibold uppercase text-muted">
-                        Video Clips
-                      </label>
-                      <span className="text-[10px] font-medium text-muted">
-                        {videoFiles.length}/{referenceLimits.video}
-                      </span>
-                    </div>
-                    {videoFiles.length === 0 && (
-                      <p className="text-[11px] text-muted">
-                        No video references selected.
-                      </p>
-                    )}
-                    {renderVideoReferences("uploaded")}
-                    {hasAssetsAccess &&
-                      renderVideoReferences("managed", "My Assets")}
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-[10px] font-semibold uppercase text-muted">
-                        Audio Clips
-                      </label>
-                      <span className="text-[10px] font-medium text-muted">
-                        {audioFiles.length}/{referenceLimits.audio}
-                      </span>
-                    </div>
-                    {audioFiles.length === 0 && (
-                      <p className="text-[11px] text-muted">
-                        No audio references selected.
-                      </p>
-                    )}
-                    {renderAudioReferences("uploaded")}
-                    {hasAssetsAccess &&
-                      renderAudioReferences("managed", "My Assets")}
-                  </div>
-                </div>
-              )}
-
-              {mode === "edit-video" && (
-                <div className="space-y-5 border-t border-glass-border pt-5">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <label className="text-[10px] font-semibold uppercase text-muted">
-                        Source Video
-                      </label>
-                      <span className="text-[10px] font-medium text-muted">
-                        {videoFiles.length}/{EDIT_VIDEO_MAX_FILES}
-                      </span>
-                    </div>
-                    <div
-                      className={`grid gap-2 ${hasAssetsAccess ? "grid-cols-2" : "grid-cols-1"}`}
-                    >
-                      <input
-                        type="file"
-                        ref={referenceInputRef}
-                        hidden
-                        accept=".mp4,.mov"
-                        onChange={handleReferenceUpload}
-                      />
-                      <button
-                        onClick={() => {
-                          if (!session) {
-                            signIn();
-                            return;
-                          }
-                          referenceInputRef.current?.click();
-                        }}
-                        disabled={
-                          isUploadingReference ||
-                          videoFiles.length >= EDIT_VIDEO_MAX_FILES
-                        }
-                        className="flex h-10 items-center justify-center gap-2 rounded-md border border-secondary-500/25 bg-secondary-500/10 px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950 disabled:opacity-50"
-                        aria-label="Upload source video"
-                      >
-                        {isUploadingReference ? (
-                          <div className="h-4 w-4 rounded-full border-2 border-secondary-500 border-t-transparent animate-spin" />
-                        ) : (
-                          <FaVideo />
-                        )}
-                        Upload
-                      </button>
-                      {hasAssetsAccess && (
-                        <button
-                          onClick={() => setAssetPickerType("Video")}
-                          disabled={videoFiles.length >= EDIT_VIDEO_MAX_FILES}
+                          onClick={() => setAssetPickerType(isLegacyEdit ? "Video" : "All")}
+                          disabled={isUploadingReference || !canAddReference}
                           className="flex h-10 items-center justify-center gap-2 rounded-md border border-glass-border bg-white/[0.055] px-3 text-[10px] font-semibold uppercase tracking-wider text-secondary-500 transition-colors hover:bg-secondary-500 hover:text-slate-950 disabled:opacity-50"
                         >
                           <FaFolderOpen />
@@ -1405,18 +1292,68 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                         </button>
                       )}
                     </div>
-                    {videoFiles.length === 0 && (
-                      <p className="text-[11px] text-muted">
-                        No source video selected.
-                      </p>
-                    )}
                   </div>
 
+                  {!isLegacyEdit && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <label className="text-[10px] font-semibold uppercase text-muted">
+                          Images
+                        </label>
+                        <span className="text-[10px] font-medium text-muted">
+                          {imagesList.length}/{referenceLimits.image}
+                        </span>
+                      </div>
+                      {imagesList.length === 0 && (
+                        <p className="text-[11px] text-muted">
+                          No image references selected.
+                        </p>
+                      )}
+                      {renderImageReferences("uploaded")}
+                      {hasAssetsAccess &&
+                        renderImageReferences("managed", "My Assets")}
+                    </div>
+                  )}
+
                   <div className="space-y-3">
-                    {renderVideoReferences("uploaded", "Uploaded Files")}
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="text-[10px] font-semibold uppercase text-muted">
+                        {isLegacyEdit ? "Video Clip" : isEditVideoMode ? "Video Clips (required)" : "Video Clips"}
+                      </label>
+                      <span className="text-[10px] font-medium text-muted">
+                        {videoFiles.length}/{referenceLimits.video}
+                      </span>
+                    </div>
+                    {videoFiles.length === 0 && (
+                      <p className="text-[11px] text-muted">
+                        {isEditVideoMode ? "Select a video to edit." : "No video references selected."}
+                      </p>
+                    )}
+                    {renderVideoReferences("uploaded")}
                     {hasAssetsAccess &&
                       renderVideoReferences("managed", "My Assets")}
                   </div>
+
+                  {!isLegacyEdit && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <label className="text-[10px] font-semibold uppercase text-muted">
+                          Audio Clips
+                        </label>
+                        <span className="text-[10px] font-medium text-muted">
+                          {audioFiles.length}/{referenceLimits.audio}
+                        </span>
+                      </div>
+                      {audioFiles.length === 0 && (
+                        <p className="text-[11px] text-muted">
+                          No audio references selected.
+                        </p>
+                      )}
+                      {renderAudioReferences("uploaded")}
+                      {hasAssetsAccess &&
+                        renderAudioReferences("managed", "My Assets")}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1458,6 +1395,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   value={model}
                   options={MODELS}
                   onChange={handleModelChange}
+                  disabled={isUploadingReference}
                 />
                 <Link href="/compare-models" className="self-end text-xs text-primary-400 underline">
                   Compare Seedance models

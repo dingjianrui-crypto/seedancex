@@ -45,9 +45,11 @@ async function setup({ tier = "premium", env = {} } = {}) {
       create: async ({ data }) => creations.push(data),
     } } }),
     "./assets": mock({ AssetService: {
-      resolveGenerationReferences: async ({ references }) => references.map((url) => ({
-        generationUrl: url, previewUrl: url,
-      })),
+      resolveGenerationReferences: async ({ references }) => references.map((reference) =>
+        typeof reference === "string"
+          ? { generationUrl: reference, previewUrl: reference }
+          : { generationUrl: `asset://${reference.assetId}`, previewUrl: `https://example.com/${reference.assetId}` },
+      ),
     } }),
     "@/lib/server/billing-tiers": mock({
       DEFAULT_CREDIT_TIER_ID: "premium",
@@ -180,6 +182,71 @@ test("Flash applies its own reference limits and accepts audio-only reference in
   assert.equal(requests.length, 1);
   assert.equal(requests[0].content[0].role, "reference_audio");
   assert.equal(requests[0].duration, 30);
+});
+
+for (const [model, limits] of [["seedance-2.5", [30, 10, 10]], ["seedance-2.5-flash", [10, 5, 5]]]) {
+  test(`${model}: Edit sends mixed uploads and managed assets with their reference roles`, async () => {
+    const { service, requests, creations } = await setup();
+    const input = {
+      model, mode: "edit-video", prompt: "Use @image1 to edit @video2 with @audio1",
+      images_list: [{ assetId: "image-1" }],
+      video_files: ["https://example.com/video.mp4", { assetId: "video-2" }],
+      audio_files: ["https://example.com/audio.wav"],
+    };
+    await service.generate("user-test", input);
+    const [payload] = requests;
+    assert.equal(payload.omni_reference_task_type, "edit");
+    assert.equal(payload.ratio, "adaptive");
+    assert.equal(payload.duration, -1);
+    assert.deepEqual(payload.content, [
+      { type: "text", text: input.prompt },
+      { type: "image_url", image_url: { url: "asset://image-1" }, role: "reference_image" },
+      { type: "video_url", video_url: { url: "https://example.com/video.mp4" }, role: "reference_video" },
+      { type: "video_url", video_url: { url: "asset://video-2" }, role: "reference_video" },
+      { type: "audio_url", audio_url: { url: "https://example.com/audio.wav" }, role: "reference_audio" },
+    ]);
+    assert.equal(creations[0].inputImages.length, 1);
+    assert.equal(creations[0].videoFiles.length, 2);
+    assert.equal(creations[0].audioFiles.length, 1);
+  });
+
+  test(`${model}: Edit requires a video and enforces model-specific media counts`, async () => {
+    const { service, requests, deductions } = await setup();
+    const input = { model, mode: "edit-video", prompt: "Edit the scene" };
+    await assert.rejects(service.generate("user-test", { ...input, images_list: ["image"] }), /requires at least one video/);
+    for (const [index, field] of ["images_list", "video_files", "audio_files"].entries()) {
+      await assert.rejects(service.generate("user-test", {
+        ...input, video_files: ["video"], [field]: Array(limits[index] + 1).fill("media"),
+      }), /supports up to/);
+    }
+    assert.equal(requests.length, 0);
+    assert.equal(deductions.length, 0);
+  });
+}
+
+for (const model of modelKeys.slice(2)) {
+  test(`${model}: Edit continues to allow only one source video`, async () => {
+    const { service, requests } = await setup();
+    const input = { model, mode: "edit-video", prompt: "Edit the scene", video_files: ["video"] };
+    for (const additional of [{ video_files: ["video", "video2"] }, { images_list: ["image"] }, { audio_files: ["audio"] }]) {
+      await assert.rejects(service.generate("user-test", { ...input, ...additional }), /only accepts one video input/);
+    }
+    assert.equal(requests.length, 0);
+    await service.generate("user-test", input);
+    assert.ok(!Object.hasOwn(requests[0], "omni_reference_task_type"));
+  });
+}
+
+test("Edit duration validation checks per-clip and combined limits for known media", async () => {
+  const { models } = await setup();
+  const validate = models.getSeedanceEditMediaDurationError;
+  assert.equal(validate("video", [4, 26]), null);
+  assert.equal(validate("audio", [2, 28]), null);
+  assert.equal(validate("video", [null, 10]), null);
+  assert.match(validate("video", [3.9]), /4–30 seconds/);
+  assert.match(validate("video", [16, 15]), /total 30 seconds/);
+  assert.match(validate("audio", [1.9]), /2–30 seconds/);
+  assert.match(validate("audio", [16, 15]), /total 30 seconds/);
 });
 
 test("new resolution prices match the migration and use documented token dimensions", async () => {

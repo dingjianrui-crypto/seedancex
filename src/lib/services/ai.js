@@ -15,6 +15,7 @@ import {
 import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
 import {
   getSeedanceAspectRatioOptions,
+  getSeedanceEditReferenceLimits,
   getSeedanceModelCapabilities,
   getSeedanceRequestAspectRatio,
 } from "@/lib/seedance-models";
@@ -109,6 +110,8 @@ export const AIService = {
     const capabilities = getSeedanceModelCapabilities(modelKey);
     const normalizedPrompt = String(prompt || "").trim();
     const isVideoEditMode = generationMode === "edit-video";
+    const isLegacyVideoEdit = isVideoEditMode && !capabilities?.supportsOmniTaskType;
+    const acceptsOmniReferences = isVideoEditMode || generationMode === "reference-to-video";
     const requestAspectRatio = getSeedanceRequestAspectRatio(
       modelKey,
       generationMode,
@@ -164,15 +167,19 @@ export const AIService = {
       if (!normalizedPrompt) {
         throw new Error("Prompt is required for Edit Video");
       }
-      if (requestedVideos.length !== 1) {
-        throw new Error("Edit Video requires exactly one video");
+      if (requestedVideos.length === 0) {
+        throw new Error("Edit Video requires at least one video");
       }
-      if (requestedImages.length > 0 || requestedAudio.length > 0) {
-        throw new Error("Edit Video only accepts one video input");
+      if (isLegacyVideoEdit && (
+        requestedVideos.length !== 1 || requestedImages.length > 0 || requestedAudio.length > 0
+      )) {
+        throw new Error("Edit Video only accepts one video input for this model");
       }
     }
-    if (generationMode === "reference-to-video") {
-      const { referenceLimits } = capabilities;
+    if (acceptsOmniReferences) {
+      const referenceLimits = isVideoEditMode
+        ? getSeedanceEditReferenceLimits(modelKey)
+        : capabilities.referenceLimits;
       if (
         requestedImages.length > referenceLimits.image ||
         requestedVideos.length > referenceLimits.video ||
@@ -236,16 +243,9 @@ export const AIService = {
     const endpoint = config.ai.seedance.endpoint;
     if (!endpoint) throw new Error("SEEDANCE_ENDPOINT is not configured");
     const seedanceModel = config.ai.seedance.models[modelKey];
-    const selectedImages =
-      generationMode === "text-to-video" || isVideoEditMode
-        ? []
-        : requestedImages;
-    const selectedVideos =
-      generationMode === "reference-to-video" || isVideoEditMode
-        ? requestedVideos
-        : [];
-    const selectedAudio =
-      generationMode === "reference-to-video" ? requestedAudio : [];
+    const selectedImages = generationMode === "text-to-video" ? [] : requestedImages;
+    const selectedVideos = acceptsOmniReferences ? requestedVideos : [];
+    const selectedAudio = acceptsOmniReferences ? requestedAudio : [];
     const priceQuote = getSeedancePriceQuote({
       model: modelKey,
       resolution,

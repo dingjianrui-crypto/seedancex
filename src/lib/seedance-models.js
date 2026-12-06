@@ -57,6 +57,31 @@ export function getSeedanceModelCapabilities(model) {
   return SEEDANCE_MODEL_CAPABILITIES[model] || null;
 }
 
+export function getSeedanceEditReferenceLimits(model) {
+  const capabilities = getSeedanceModelCapabilities(model);
+  return capabilities?.supportsOmniTaskType
+    ? capabilities.referenceLimits
+    : { image: 0, video: 1, audio: 0 };
+}
+
+export const SEEDANCE_EDIT_MEDIA_DURATION_LIMITS = {
+  video: { min: 4, max: 30, total: 30 },
+  audio: { min: 2, max: 30, total: 30 },
+};
+
+export function getSeedanceEditMediaDurationError(type, durations) {
+  const { min, max, total } = SEEDANCE_EDIT_MEDIA_DURATION_LIMITS[type];
+  const knownDurations = durations.filter(Number.isFinite);
+  const label = type === "video" ? "video" : "audio clip";
+  if (knownDurations.some((seconds) => seconds < min || seconds > max)) {
+    return `Each edit ${label} must be ${min}–${max} seconds long.`;
+  }
+  if (knownDurations.reduce((sum, seconds) => sum + seconds, 0) > total) {
+    return `Edit ${label}s must total ${total} seconds or less.`;
+  }
+  return null;
+}
+
 // BytePlus Create Video Generation Task API: 2.5 first-frame tasks must
 // preserve the first image's ratio. The 2.0 series also allows fixed ratios.
 export function requiresSeedanceAdaptiveRatio(model, mode) {
