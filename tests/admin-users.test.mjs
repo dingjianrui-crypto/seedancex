@@ -6,8 +6,8 @@ import { createContext, SourceTextModule, SyntheticModule } from "node:vm";
 const routeSource = await readFile(new URL("../src/app/api/admin/users/route.js", import.meta.url), "utf8");
 const creditsSource = await readFile(new URL("../src/lib/user-credits.js", import.meta.url), "utf8");
 
-async function setup({ authorized = true, credits = 42 } = {}) {
-  const user = { id: "user-1", name: "Test User", email: "user@example.com", credits };
+async function setup({ authorized = true, credits = 42, createdAt = null, lastLoginAt = null } = {}) {
+  const user = { id: "user-1", name: "Test User", email: "user@example.com", credits, createdAt, lastLoginAt };
   const context = createContext();
   const mock = (name, value) => new SyntheticModule([name], function () {
     this.setExport(name, value);
@@ -57,6 +57,15 @@ test("the admin list includes user identities and balances and is not cached", a
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), { users: [user] });
+});
+
+test("the admin list serializes recorded timestamps as UTC ISO strings", async () => {
+  const createdAt = new Date("2026-12-06T12:30:00.000Z");
+  const lastLoginAt = new Date("2026-12-07T16:15:00.000Z");
+  const { GET } = await setup({ createdAt, lastLoginAt });
+  const { users: [user] } = await (await GET()).json();
+  assert.equal(user.createdAt, createdAt.toISOString());
+  assert.equal(user.lastLoginAt, lastLoginAt.toISOString());
 });
 
 test("an admin can set a balance to zero or correct a negative balance", async () => {

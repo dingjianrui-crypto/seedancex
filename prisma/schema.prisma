@@ -41,6 +41,8 @@ model User {
   image         String?
   credits       Int            @default(10)
   creditTier    String         @default("basic")
+  createdAt     DateTime?      @default(now())
+  lastLoginAt   DateTime?
   accounts      Account[]
   assets        Asset[]
   creations     Creation[]

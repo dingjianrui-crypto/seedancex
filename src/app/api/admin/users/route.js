@@ -17,7 +17,14 @@ export async function GET() {
     if (!(await getAdminUser())) return json({ error: "Forbidden" }, 403);
 
     const users = await prisma.user.findMany({
-      select: { id: true, name: true, email: true, credits: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        credits: true,
+        createdAt: true,
+        lastLoginAt: true,
+      },
       orderBy: [{ email: "asc" }, { id: "asc" }],
     });
     return json({ users });

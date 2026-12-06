@@ -11,6 +11,18 @@ export const authOptions = {
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
     }),
   ],
+  events: {
+    async signIn({ user }) {
+      const lastLoginAt = new Date();
+      await prisma.user.updateMany({
+        where: {
+          id: user.id,
+          OR: [{ lastLoginAt: null }, { lastLoginAt: { lt: lastLoginAt } }],
+        },
+        data: { lastLoginAt },
+      });
+    },
+  },
   callbacks: {
     async session({ session, user }) {
       if (session.user) {
