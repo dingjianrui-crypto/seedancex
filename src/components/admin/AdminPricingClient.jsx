@@ -14,10 +14,11 @@ import {
   getSeedanceModelCapabilities,
 } from "@/lib/seedance-models";
 import { SEEDANCE_PRICING_MODES } from "@/lib/seedance-pricing";
+import { AdminUsers } from "./AdminUsers";
 
 const ADMIN_TABS = [
   { id: "pricing", label: "Pricing", icon: FaCoins, enabled: true },
-  { id: "users", label: "Users", icon: FaUsers, enabled: false },
+  { id: "users", label: "Users", icon: FaUsers, enabled: true },
   { id: "system", label: "System", icon: FaSlidersH, enabled: false },
 ];
 
@@ -140,7 +141,7 @@ export function AdminPricingClient({ initialConfig, administrator }) {
               Signed in as {administrator.email}
             </p>
           </div>
-          {draft.updatedAt && (
+          {activeTab === "pricing" && draft.updatedAt && (
             <p className="text-xs text-muted">
               Last updated {new Date(draft.updatedAt).toLocaleString()}
               {draft.updatedByEmail ? ` by ${draft.updatedByEmail}` : ""}
@@ -170,6 +171,8 @@ export function AdminPricingClient({ initialConfig, administrator }) {
             );
           })}
         </div>
+
+        {activeTab === "users" && <AdminUsers />}
 
         {activeTab === "pricing" && (
           <section className="space-y-5">
