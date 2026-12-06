@@ -244,10 +244,15 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
   const [referenceTriggerIndex, setReferenceTriggerIndex] = useState(null);
   const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [statusMessage, setStatusMessage] = useState("");
-  const [resultUrl, setResultUrl] = useState(null);
+  const [submissionStatus, setSubmissionStatus] = useState("");
+  const [latestTask, setLatestTask] = useState(null);
+  const [taskResult, setTaskResult] = useState(null);
   const [error, setError] = useState(null);
+  const latestResult = taskResult?.requestId === latestTask?.requestId ? taskResult : null;
+  const resultUrl = latestResult?.videoUrl;
+  const previewError = latestResult?.error;
+  const previewPending = latestTask ? !latestResult : Boolean(submissionStatus);
+  const statusMessage = latestTask ? "Processing..." : submissionStatus;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -272,6 +277,47 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     fetchPricingConfig();
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!latestTask) return;
+
+    const controller = new AbortController();
+    const { requestId, metadata } = latestTask;
+    let timer;
+
+    async function pollStatus() {
+      try {
+        const response = await fetch("/api/seedance/check-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId, metadata }),
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        if (!response.ok) throw new Error(data.error || "Status check failed.");
+
+        if (data.status === "completed") {
+          if (!data.videoUrl) throw new Error("No preview video was returned.");
+          setTaskResult({ requestId, videoUrl: data.videoUrl });
+        } else if (data.status === "failed") {
+          setTaskResult({ requestId, error: data.error || "Generation failed." });
+        } else {
+          timer = setTimeout(pollStatus, 10000);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setTaskResult({ requestId, error: err.message || "Status check failed." });
+        }
+      }
+    }
+
+    pollStatus();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [latestTask]);
 
   const MODES = [
     {
@@ -596,6 +642,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   };
 
   const handleGenerate = async () => {
+    if (submissionStatus) return;
     if (!session) {
       signIn();
       return;
@@ -645,10 +692,9 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
         ? []
         : getOrderedReferenceUrls("audio", audioFiles).map(getGenerationReference);
 
-      setLoading(true);
       setError(null);
       if (isMixedMediaEdit) {
-        setStatusMessage("Checking reference media...");
+        setSubmissionStatus("Checking reference media...");
         const results = await Promise.all([
           ["video", videoFiles],
           ["audio", audioFiles],
@@ -661,8 +707,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
         const durationError = results.find(Boolean);
         if (durationError) throw new Error(durationError);
       }
-      setResultUrl(null);
-      setStatusMessage("Starting generation...");
+      setSubmissionStatus("Submitting generation...");
 
       const res = await fetch("/api/seedance", {
         method: "POST",
@@ -684,36 +729,19 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed.");
-      await pollStatus(data.request_id, data.metadata);
-    } catch (err) {
-      setError(err.message);
-      setLoading(false);
-    }
-  };
-
-  const pollStatus = async (requestId, metadata) => {
-    setStatusMessage("Processing...");
-    try {
-      const res = await fetch("/api/seedance/check-status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, metadata }),
+      if (!res.ok || !data.request_id) throw new Error(data.error || "Request failed.");
+      setLatestTask({
+        requestId: data.request_id,
+        metadata: data.metadata,
+        aspectRatio: data.aspect_ratio || requestAspectRatio,
+        resolution: effectiveResolution,
+        modeLabel: activeMode.fullLabel,
+        model,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Status check failed.");
-
-      if (data.status === "completed") {
-        setResultUrl(data.videoUrl);
-        setLoading(false);
-      } else if (data.status === "failed") {
-        throw new Error(data.error || "Generation failed.");
-      } else {
-        setTimeout(() => pollStatus(requestId, metadata), 10000);
-      }
     } catch (err) {
       setError(err.message);
-      setLoading(false);
+    } finally {
+      setSubmissionStatus("");
     }
   };
 
@@ -802,7 +830,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     imagesList.length > 0 ||
     videoFiles.length > 0;
   const canGenerate =
-    !loading &&
+    !submissionStatus &&
     ((mode === "text-to-video" && prompt.trim()) ||
       (mode === "image-to-video" && imagesList.length > 0) ||
       (isEditVideoMode && !isUploadingReference && prompt.trim() &&
@@ -1491,17 +1519,11 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                 disabled={!canGenerate}
                 className="group flex w-full items-center justify-center gap-3 rounded-lg bg-[linear-gradient(135deg,var(--secondary-500),var(--primary-500))] py-3 text-sm font-semibold text-white shadow-xl shadow-secondary-500/20 transition-all hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {loading ? (
-                  <div className="h-4 w-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                ) : (
-                  <>
-                    Generate
-                    <span className="rounded-full bg-slate-950/25 px-2 py-0.5 text-[10px]">
-                      {isEditVideoMode ? "Estimated up to" : "Estimated"}:{" "}
-                      {estimatedCredit} Credits
-                    </span>
-                  </>
-                )}
+                Generate
+                <span className="rounded-full bg-slate-950/25 px-2 py-0.5 text-[10px]">
+                  {isEditVideoMode ? "Estimated up to" : "Estimated"}:{" "}
+                  {estimatedCredit} Credits
+                </span>
               </button>
 
               {error && (
@@ -1521,21 +1543,17 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                 </div>
                 <div>
                   <h2 className="text-sm font-semibold">Preview Stream</h2>
-                  <p className="mt-0.5 text-[11px] text-slate-400">
-                    {resultUrl
-                      ? "Generation complete"
-                      : loading
-                        ? statusMessage
-                        : "Awaiting render"}
+                  <p role="status" className="mt-0.5 text-[11px] text-slate-400">
+                    {resultUrl ? "Generation complete" : previewError ? "Preview unavailable" : statusMessage || "Awaiting render"}
                   </p>
                 </div>
               </div>
               <div className="hidden items-center gap-2 sm:flex">
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
-                  {requestAspectRatio}
+                  {latestTask?.aspectRatio ?? requestAspectRatio}
                 </span>
                 <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[10px] text-slate-300">
-                  {effectiveResolution}
+                  {latestTask?.resolution ?? effectiveResolution}
                 </span>
               </div>
             </div>
@@ -1571,14 +1589,14 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   <p className="text-center text-xs text-slate-400">If an HEVC clip won’t play in your browser, download it and open it in a compatible player.</p>
                   <div className="flex flex-wrap justify-center gap-2">
                     <span className="rounded-full border border-primary-400/20 bg-primary-500/15 px-3 py-1 text-[10px] font-medium text-primary-200">
-                      {activeMode.fullLabel}
+                      {latestTask.modeLabel}
                     </span>
                     <span className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-[10px] font-medium text-slate-300">
-                      {model}
+                      {latestTask.model}
                     </span>
                   </div>
                 </div>
-              ) : loading ? (
+              ) : previewPending ? (
                 <div className="relative z-10 flex flex-col items-center gap-5 text-center">
                   <div className="relative flex h-20 w-20 items-center justify-center">
                     <div className="absolute inset-0 rounded-full border border-primary-400/20" />
@@ -1588,9 +1606,15 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                   <div className="space-y-2">
                     <p className="text-sm font-semibold">{statusMessage}</p>
                     <p className="text-xs text-slate-400">
-                      Seedance X is synthesizing your timeline.
+                      {latestTask ? "You can start another generation while this one renders." : "The preview will update once your request is accepted."}
                     </p>
+                    {latestTask && <Link href="/creations" className="text-xs text-primary-300 underline">View all in My creations</Link>}
                   </div>
+                </div>
+              ) : previewError ? (
+                <div className="relative z-10 max-w-sm space-y-3 text-center">
+                  <p role="alert" className="text-sm font-semibold text-red-300">{previewError}</p>
+                  <Link href="/creations" className="text-xs text-primary-300 underline">View all in My creations</Link>
                 </div>
               ) : (
                 <div className="relative z-10 flex max-w-sm flex-col items-center gap-4 text-center">
