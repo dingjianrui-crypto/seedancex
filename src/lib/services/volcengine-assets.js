@@ -132,6 +132,7 @@ export const VolcengineAssetApi = {
       Name: name,
       AssetType: assetType,
       ProjectName: projectName,
+      Moderation: { Strategy: "Skip" },
     });
   },
 
