@@ -36,9 +36,13 @@ export const StorageService = {
     });
   },
 
-  async uploadGeneratedVideo({ creationId, body, contentType = "video/mp4" }) {
+  async uploadGeneratedVideo({ userId, creationId, body, contentType = "video/mp4" }) {
+    if (!userId || !creationId) {
+      throw new Error("A user ID and creation ID are required to store a generated video.");
+    }
+
     return storageProvider.upload({
-      pathname: `generations/${safePathSegment(creationId)}/result.mp4`,
+      pathname: `generations/${safePathSegment(userId)}/${safePathSegment(creationId)}.mp4`,
       body,
       contentType,
       multipart: true,

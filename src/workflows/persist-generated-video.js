@@ -16,6 +16,7 @@ async function transferGeneratedVideoToBlob(creationId) {
     where: { id: creationId },
     select: {
       id: true,
+      userId: true,
       status: true,
       videoUrl: true,
       savedUrl: true,
@@ -114,6 +115,7 @@ async function transferGeneratedVideoToBlob(creationId) {
   }
 
   const blob = await StorageService.uploadGeneratedVideo({
+    userId: creation.userId,
     creationId,
     body: response.body,
     contentType,
