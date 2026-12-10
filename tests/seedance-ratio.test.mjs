@@ -11,18 +11,25 @@ const modelKeys = ["seedance-2.5", "seedance-2.5-flash", "seedance-2.0", "seedan
 
 // Run the real service and pricing code with only external dependencies mocked.
 // Capture the serialized provider request without submitting a paid task.
-async function setup({ tier = "premium", env = {} } = {}) {
+async function setup({ tier = "premium", env = {}, providerResponse } = {}) {
   const requests = [];
   const creations = [];
   const deductions = [];
+  const logs = [];
   const context = createContext({
     URL,
+    crypto: { randomUUID: () => "correlation-test" },
+    console: {
+      info: (event, data) => logs.push({ event, ...JSON.parse(data) }),
+      error: (event, data) => logs.push({ event, ...JSON.parse(data) }),
+    },
     structuredClone,
     window: {},
     process: { env: { ARK_API_KEY: "test-key", SEEDANCE_ENDPOINT: "https://example.com/tasks", ...env } },
     fetch: async (_url, options) => {
       requests.push(JSON.parse(options.body));
-      return { ok: true, json: async () => ({ id: "task-test" }) };
+      if (providerResponse) return providerResponse();
+      return { ok: true, status: 200, json: async () => ({ id: "task-test" }) };
     },
   });
   const models = new SourceTextModule(modelsSource, { context });
@@ -64,7 +71,7 @@ async function setup({ tier = "premium", env = {} } = {}) {
     return dependencies[specifier];
   });
   await service.evaluate();
-  return { service: service.namespace.AIService, models: models.namespace, pricing: pricing.namespace, requests, creations, deductions };
+  return { service: service.namespace.AIService, models: models.namespace, pricing: pricing.namespace, requests, creations, deductions, logs };
 }
 
 for (const model of modelKeys) {
@@ -129,6 +136,64 @@ test("model options expose the mandatory 2.5 frame constraint", async () => {
 });
 
 const generation = { mode: "text-to-video", prompt: "Animate the scene" };
+
+test("opt-in Seedance logs describe the outbound request without exposing input content", async () => {
+  const { service, logs } = await setup({ env: {
+    SEEDANCE_LOG_REQUESTS: "true",
+    SEEDANCE_ENDPOINT: "https://example.com/tasks?secret=provider-query-token",
+  } });
+  await service.generate("user-test", {
+    mode: "edit-video", model: "seedance-2.5", prompt: "private edit prompt",
+    images_list: [{ assetId: "private-asset-id" }],
+    video_files: ["https://media.example.com/private-clip.mp4"],
+  });
+  assert.equal(logs.length, 2);
+  const [request, result] = logs;
+  assert.equal(request.event, "[SEEDANCE_HTTP_REQUEST]");
+  assert.equal(request.endpoint, "https://example.com/tasks");
+  assert.equal(request.method, "POST");
+  assert.equal(request.omni_reference_task_type, "edit");
+  assert.equal(request.duration, -1);
+  assert.deepEqual(request.content, [
+    { index: 0, type: "text" },
+    { index: 1, type: "image_url", role: "reference_image", reference: "@image1", source: "managed_asset" },
+    { index: 2, type: "video_url", role: "reference_video", reference: "@video1", source: "url" },
+  ]);
+  assert.equal(result.event, "[SEEDANCE_HTTP_RESPONSE]");
+  assert.equal(result.correlationId, request.correlationId);
+  assert.equal(result.outcome, "accepted");
+  assert.equal(result.httpStatus, 200);
+  assert.equal(result.providerTaskId, "task-test");
+  assert.doesNotMatch(JSON.stringify(logs), /private|provider-query-token|test-key|user-test|Authorization|callback_url/);
+});
+
+test("Seedance logging records provider rejections and network errors without raw messages", async () => {
+  const env = { SEEDANCE_LOG_REQUESTS: "true" };
+  const rejected = await setup({ env, providerResponse: () => ({
+    ok: false,
+    status: 400,
+    text: async () => JSON.stringify({ error: { code: "InvalidParameter", param: "content[2]", message: "private provider response" } }),
+  }) });
+  await assert.rejects(rejected.service.generate("user-test", generation), /API Submission Failed: 400/);
+  assert.equal(rejected.logs.length, 2);
+  assert.equal(rejected.logs[1].outcome, "rejected");
+  assert.equal(rejected.logs[1].httpStatus, 400);
+  assert.equal(rejected.logs[1].providerErrorCode, "InvalidParameter");
+  assert.equal(rejected.logs[1].providerErrorParam, "content[2]");
+  assert.doesNotMatch(JSON.stringify(rejected.logs), /private provider response/);
+
+  const network = await setup({ env, providerResponse: () => { throw new Error("private network error"); } });
+  await assert.rejects(network.service.generate("user-test", generation), /private network error/);
+  assert.equal(network.logs.length, 2);
+  assert.equal(network.logs[1].outcome, "network_error");
+  assert.doesNotMatch(JSON.stringify(network.logs), /private network error/);
+});
+
+test("Seedance request logs are off by default", async () => {
+  const { service, logs } = await setup();
+  await service.generate("user-test", generation);
+  assert.deepEqual(logs, []);
+});
 
 test("Seedance 2.5 shows and submits 4K on every tier", async () => {
   for (const tier of ["basic", "standard", "premium"]) {
@@ -234,7 +299,8 @@ for (const [model, limits, explicitEdit] of [
 
 test("Edit duration validation checks model-specific per-clip and combined limits", async () => {
   const { models } = await setup();
-  const validate = models.getSeedanceEditMediaDurationError;
+  const validate = (model, type, durations) =>
+    models.getSeedanceReferenceDurationError(model, "edit-video", type, durations);
   for (const model of modelKeys.slice(0, 2)) {
     assert.equal(validate(model, "video", [4, 26]), null);
     assert.equal(validate(model, "audio", [2, 28]), null);
@@ -251,6 +317,21 @@ test("Edit duration validation checks model-specific per-clip and combined limit
       assert.match(validate(model, type, [15.1]), /2–15 seconds/);
       assert.match(validate(model, type, [8, 8]), /total 15 seconds/);
     }
+  }
+});
+
+test("Reference to Video validates input duration and identifies the offending clip", async () => {
+  const { models } = await setup();
+  const validate = models.getSeedanceReferenceDurationError;
+  for (const model of modelKeys.slice(2)) {
+    assert.match(validate(model, "reference-to-video", "video", [null, 15.21]), /@video2 is 15\.21 seconds.*2–15 seconds/);
+    assert.match(validate(model, "reference-to-video", "video", [8, 8]), /total 15 seconds/);
+    assert.match(validate(model, "reference-to-video", "audio", [8, 8]), /total 15 seconds/);
+    assert.equal(validate(model, "reference-to-video", "video", [2, 13]), null);
+  }
+  for (const model of modelKeys.slice(0, 2)) {
+    assert.equal(validate(model, "reference-to-video", "video", [2, 28]), null);
+    assert.match(validate(model, "edit-video", "video", [2]), /4–30 seconds/);
   }
 });
 

@@ -32,8 +32,8 @@ import {
 import {
   getSeedanceDurationOptions,
   getSeedanceAspectRatioOptions,
-  getSeedanceEditMediaDurationError,
-  getSeedanceEditMediaDurationLimits,
+  getSeedanceReferenceDurationError,
+  getSeedanceReferenceDurationLimits,
   getSeedanceModelCapabilities,
   getSeedanceRequestAspectRatio,
   requiresSeedanceAdaptiveRatio,
@@ -199,7 +199,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   const isEditVideoMode = mode === "edit-video";
   const usesReferencePrompt = mode === "reference-to-video" || isEditVideoMode;
   const { referenceLimits } = modelCapabilities;
-  const editVideoDuration = getSeedanceEditMediaDurationLimits(model, "video");
+  const referenceVideoDuration = getSeedanceReferenceDurationLimits(model, mode, "video");
   const durationOptions = getSeedanceDurationOptions(model).map((value) => ({
     value,
     label: `${value} Seconds`,
@@ -605,7 +605,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
         setError(`This model allows up to ${referenceLimits[type]} ${type} references in this mode.`);
         return;
       }
-      const maxBytes = isEditVideoMode && type === "audio"
+      const maxBytes = type === "audio"
         ? Math.min(REFERENCE_UPLOAD_MAX_BYTES, 15 * 1024 * 1024)
         : REFERENCE_UPLOAD_MAX_BYTES;
       if (file.size > maxBytes) {
@@ -618,14 +618,13 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
     try {
       setIsUploadingReference(true);
       setError(null);
-      if (isEditVideoMode) {
-        for (const type of ["video", "audio"]) {
-          const durations = await Promise.all(uploads
-            .filter((entry) => entry.type === type)
-            .map(({ file }) => readMediaDuration(type, file)));
-          const durationError = getSeedanceEditMediaDurationError(model, type, durations);
-          if (durationError) throw new Error(durationError);
-        }
+      for (const [type, references] of [["video", videoFiles], ["audio", audioFiles]]) {
+        const files = uploads.filter((entry) => entry.type === type).map(({ file }) => file);
+        if (!files.length) continue;
+        const sources = [...getOrderedReferenceUrls(type, references).map(getReferencePreviewUrl), ...files];
+        const durations = await Promise.all(sources.map((source) => readMediaDuration(type, source)));
+        const durationError = getSeedanceReferenceDurationError(model, mode, type, durations);
+        if (durationError) throw new Error(durationError);
       }
       for (const { file, type } of uploads) {
         const blob = await uploadUserMediaFile(file);
@@ -640,7 +639,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
   };
 
   const handleGenerate = async () => {
-    if (submissionStatus) return;
+    if (submissionStatus || (usesReferencePrompt && isUploadingReference)) return;
     if (!session) {
       signIn();
       return;
@@ -687,16 +686,16 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       const orderedAudioFiles = getOrderedReferenceUrls("audio", audioFiles).map(getGenerationReference);
 
       setError(null);
-      if (isEditVideoMode) {
+      if (usesReferencePrompt && (videoFiles.length || audioFiles.length)) {
         setSubmissionStatus("Checking reference media...");
         const results = await Promise.all([
           ["video", videoFiles],
           ["audio", audioFiles],
         ].map(async ([type, references]) => {
-          const durations = await Promise.all(references.map((reference) =>
+          const durations = await Promise.all(getOrderedReferenceUrls(type, references).map((reference) =>
             readMediaDuration(type, getReferencePreviewUrl(reference)),
           ));
-          return getSeedanceEditMediaDurationError(model, type, durations);
+          return getSeedanceReferenceDurationError(model, mode, type, durations);
         }));
         const durationError = results.find(Boolean);
         if (durationError) throw new Error(durationError);
@@ -824,7 +823,7 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
       (mode === "image-to-video" && imagesList.length > 0) ||
       (isEditVideoMode && !isUploadingReference && prompt.trim() &&
         videoFiles.length > 0 && referencesWithinLimits) ||
-      (mode === "reference-to-video" &&
+      (mode === "reference-to-video" && !isUploadingReference &&
         referenceCount > 0 &&
         referencesWithinLimits &&
         referenceCombinationSupported));
@@ -1255,11 +1254,10 @@ export default function Generator({ initialModel, watchLinks, hero, technology, 
                         {referenceCount} selected
                       </span>
                     </div>
-                    {isEditVideoMode && (
-                      <p className="text-[11px] leading-relaxed text-muted">
-                        Add at least one video ({editVideoDuration.min}–{editVideoDuration.max} seconds each). Images and audio are optional. Videos and audio clips each have a separate {editVideoDuration.total}-second total limit. Use @video1, @video2, and so on to name the video to edit.
-                      </p>
-                    )}
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      {isEditVideoMode && "Add at least one video and use @video1, @video2, and so on to name the clip to edit. "}
+                      Videos must be {referenceVideoDuration.min}–{referenceVideoDuration.max} seconds each. Videos and audio clips each have a separate {referenceVideoDuration.total}-second total limit.
+                    </p>
                     {isEditVideoMode && !referencesWithinLimits && (
                       <p role="alert" className="text-xs text-red-400">{editLimitMessage}</p>
                     )}

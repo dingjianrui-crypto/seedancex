@@ -19,9 +19,37 @@ import {
   getSeedanceRequestAspectRatio,
 } from "@/lib/seedance-models";
 
-/**
- * Service to manage AI generations and interactions.
- */
+function summarizeSeedanceContent(content) {
+  const counts = {};
+  return content.map(({ type, role, [type]: media }, index) => {
+    const kind = type.replace(/_url$/, "");
+    const summary = { index, type };
+    if (role) summary.role = role;
+    if (media?.url) {
+      counts[kind] = (counts[kind] || 0) + 1;
+      summary.reference = `@${kind}${counts[kind]}`;
+      summary.source = media.url.startsWith("asset://") ? "managed_asset" : "url";
+    }
+    return summary;
+  });
+}
+
+function providerLogField(value) {
+  return typeof value === "string" && /^[\w.:[\]-]{1,160}$/.test(value) ? value : undefined;
+}
+
+function getProviderErrorFields(text) {
+  try {
+    const { error } = JSON.parse(text);
+    return {
+      providerErrorCode: providerLogField(error?.code),
+      providerErrorParam: providerLogField(error?.param),
+    };
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Service to manage AI generations and interactions.
  */
@@ -303,7 +331,35 @@ export const AIService = {
       callback_url: webhookUrl,
     };
 
+    const logRequests = process.env.SEEDANCE_LOG_REQUESTS === "true";
+    const correlationId = logRequests ? crypto.randomUUID() : null;
+    const startedAt = Date.now();
+    function logOutcome(outcome, fields = {}) {
+      if (!logRequests) return;
+      console.info("[SEEDANCE_HTTP_RESPONSE]", JSON.stringify({
+        correlationId, outcome, elapsedMs: Date.now() - startedAt, ...fields,
+      }));
+    }
+
+    if (logRequests) {
+      const { content, callback_url, ...parameters } = payload;
+      console.info("[SEEDANCE_HTTP_REQUEST]", JSON.stringify({
+        correlationId,
+        method: "POST",
+        endpoint: `${submitUrl.origin}${submitUrl.pathname}`,
+        mode: generationMode,
+        modelKey,
+        ...parameters,
+        omni_reference_task_type: payload.omni_reference_task_type ?? null,
+        hasCallback: Boolean(callback_url),
+        content: summarizeSeedanceContent(content),
+      }));
+    }
+
     let request_id;
+    let httpStatus;
+    let outcome = "network_error";
+    let errorFields;
     try {
       const submitRes = await fetch(submitUrl, {
         method: "POST",
@@ -314,19 +370,30 @@ export const AIService = {
         body: JSON.stringify(payload),
       });
 
+      httpStatus = submitRes.status;
       if (!submitRes.ok) {
+        outcome = "rejected";
         const errorText = await submitRes.text();
-        throw new Error(
-          `API Submission Failed: ${submitRes.status} ${errorText}`,
-        );
+        if (logRequests) errorFields = getProviderErrorFields(errorText);
+        throw new Error(`API Submission Failed: ${submitRes.status} ${errorText}`);
       }
 
+      outcome = "invalid_response";
       const submitData = await submitRes.json();
       request_id = submitData.id || submitData.request_id;
       if (!request_id) throw new Error("No task id received from API");
+      outcome = "accepted";
+      logOutcome(outcome, { httpStatus, providerTaskId: providerLogField(request_id) });
     } catch (error) {
+      if (logRequests) {
+        logOutcome(outcome, { httpStatus, ...errorFields });
+      } else {
+        console.error("[SEEDANCE_SUBMISSION_ERROR]", JSON.stringify({ outcome, httpStatus }));
+      }
       await UserService.addCredits(userId, estimatedCredit);
-      throw error;
+      const submissionError = new Error(error.message);
+      submissionError.seedanceSubmission = true;
+      throw submissionError;
     }
 
     const creationModel = prisma.creation || prisma.Creation;

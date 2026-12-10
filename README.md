@@ -66,6 +66,7 @@ Add variables under **Vercel → Project → Settings → Environment Variables*
 | | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret. |
 | **Seedance** | `ARK_API_KEY` | Volcengine/BytePlus API key. |
 | | `SEEDANCE_ENDPOINT` | Seedance API endpoint for the selected provider. |
+| | `SEEDANCE_LOG_REQUESTS` | Set to `true` to log every outbound video task submission and its outcome. Off by default. |
 | | `SEEDANCE_2_5_MODEL` | Seedance 2.5 model ID; defaults to `doubao-seedance-2-5-260628`. |
 | | `SEEDANCE_2_5_FLASH_MODEL` | Seedance 2.5 Flash model or endpoint ID; defaults to `dreamina-seedance-2-5-flash-261115` for BytePlus. |
 | | `SEEDANCE_2_0_MODEL` | Standard Seedance model ID. |
@@ -81,6 +82,8 @@ Add variables under **Vercel → Project → Settings → Environment Variables*
 | | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | Stripe browser publishable key. |
 | | `STRIPE_WEBHOOK_SECRET` | Signing secret for the production webhook endpoint. |
 | **UI** | `NEXT_PUBLIC_THEME` | Optional theme name, such as `acid-forest`, `indigo`, or `emerald`. |
+
+To inspect Seedance submissions, set `SEEDANCE_LOG_REQUESTS=true` in the desired Vercel environment and redeploy. In Runtime Logs, filter for `SEEDANCE_HTTP_REQUEST` or `SEEDANCE_HTTP_RESPONSE` and join the two events by `correlationId`. Request logs include ordered content indexes, roles, and reference labels; response logs include the HTTP status and provider task ID or error code and field when available. The diagnostic logs exclude prompts, media URLs, credentials, and raw provider responses. They cover outbound task creation, not polling, webhooks, or unrelated site traffic.
 
 For Google OAuth, add this production redirect URI in Google Cloud:
 

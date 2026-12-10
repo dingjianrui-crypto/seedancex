@@ -71,7 +71,7 @@ export async function POST(req) {
     ) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    console.error("[AI_SEEDANCE]", error);
+    if (!error.seedanceSubmission) console.error("[AI_SEEDANCE]", error);
     return NextResponse.json(
       { error: error.message || "Internal Error" },
       { status: 500 },

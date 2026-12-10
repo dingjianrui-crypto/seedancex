@@ -59,22 +59,26 @@ export function getSeedanceModelCapabilities(model) {
 }
 
 // Volcengine documents separate combined limits for video and audio references.
-export function getSeedanceEditMediaDurationLimits(model, type) {
+export function getSeedanceReferenceDurationLimits(model, mode, type) {
   const capabilities = getSeedanceModelCapabilities(model);
   const max = capabilities.duration.max;
-  const min = type === "video" ? capabilities.editVideoMinSeconds ?? 2 : 2;
+  const min = mode === "edit-video" && type === "video"
+    ? capabilities.editVideoMinSeconds ?? 2
+    : 2;
   return { min, max, total: max };
 }
 
-export function getSeedanceEditMediaDurationError(model, type, durations) {
-  const { min, max, total } = getSeedanceEditMediaDurationLimits(model, type);
-  const knownDurations = durations.filter(Number.isFinite);
-  const label = type === "video" ? "video" : "audio clip";
-  if (knownDurations.some((seconds) => seconds < min || seconds > max)) {
-    return `Each edit ${label} must be ${min}–${max} seconds long.`;
+export function getSeedanceReferenceDurationError(model, mode, type, durations) {
+  const { min, max, total } = getSeedanceReferenceDurationLimits(model, mode, type);
+  const invalidIndex = durations.findIndex((seconds) =>
+    Number.isFinite(seconds) && (seconds < min || seconds > max),
+  );
+  if (invalidIndex !== -1) {
+    return `@${type}${invalidIndex + 1} is ${durations[invalidIndex].toFixed(2)} seconds. Reference clips must be ${min}–${max} seconds long. Trim or replace this clip.`;
   }
-  if (knownDurations.reduce((sum, seconds) => sum + seconds, 0) > total) {
-    return `Edit ${label}s must total ${total} seconds or less.`;
+  const label = type === "video" ? "videos" : "audio clips";
+  if (durations.filter(Number.isFinite).reduce((sum, seconds) => sum + seconds, 0) > total) {
+    return `Reference ${label} must total ${total} seconds or less. Trim or remove a clip.`;
   }
   return null;
 }
