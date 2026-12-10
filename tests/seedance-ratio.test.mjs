@@ -184,7 +184,11 @@ test("Flash applies its own reference limits and accepts audio-only reference in
   assert.equal(requests[0].duration, 30);
 });
 
-for (const [model, limits] of [["seedance-2.5", [30, 10, 10]], ["seedance-2.5-flash", [10, 5, 5]]]) {
+for (const [model, limits, explicitEdit] of [
+  ["seedance-2.5", [30, 10, 10], true],
+  ["seedance-2.5-flash", [10, 5, 5], true],
+  ...modelKeys.slice(2).map((model) => [model, [9, 3, 3], false]),
+]) {
   test(`${model}: Edit sends mixed uploads and managed assets with their reference roles`, async () => {
     const { service, requests, creations } = await setup();
     const input = {
@@ -195,7 +199,11 @@ for (const [model, limits] of [["seedance-2.5", [30, 10, 10]], ["seedance-2.5-fl
     };
     await service.generate("user-test", input);
     const [payload] = requests;
-    assert.equal(payload.omni_reference_task_type, "edit");
+    if (explicitEdit) {
+      assert.equal(payload.omni_reference_task_type, "edit");
+    } else {
+      assert.ok(!Object.hasOwn(payload, "omni_reference_task_type"));
+    }
     assert.equal(payload.ratio, "adaptive");
     assert.equal(payload.duration, -1);
     assert.deepEqual(payload.content, [
@@ -224,29 +232,26 @@ for (const [model, limits] of [["seedance-2.5", [30, 10, 10]], ["seedance-2.5-fl
   });
 }
 
-for (const model of modelKeys.slice(2)) {
-  test(`${model}: Edit continues to allow only one source video`, async () => {
-    const { service, requests } = await setup();
-    const input = { model, mode: "edit-video", prompt: "Edit the scene", video_files: ["video"] };
-    for (const additional of [{ video_files: ["video", "video2"] }, { images_list: ["image"] }, { audio_files: ["audio"] }]) {
-      await assert.rejects(service.generate("user-test", { ...input, ...additional }), /only accepts one video input/);
-    }
-    assert.equal(requests.length, 0);
-    await service.generate("user-test", input);
-    assert.ok(!Object.hasOwn(requests[0], "omni_reference_task_type"));
-  });
-}
-
-test("Edit duration validation checks per-clip and combined limits for known media", async () => {
+test("Edit duration validation checks model-specific per-clip and combined limits", async () => {
   const { models } = await setup();
   const validate = models.getSeedanceEditMediaDurationError;
-  assert.equal(validate("video", [4, 26]), null);
-  assert.equal(validate("audio", [2, 28]), null);
-  assert.equal(validate("video", [null, 10]), null);
-  assert.match(validate("video", [3.9]), /4–30 seconds/);
-  assert.match(validate("video", [16, 15]), /total 30 seconds/);
-  assert.match(validate("audio", [1.9]), /2–30 seconds/);
-  assert.match(validate("audio", [16, 15]), /total 30 seconds/);
+  for (const model of modelKeys.slice(0, 2)) {
+    assert.equal(validate(model, "video", [4, 26]), null);
+    assert.equal(validate(model, "audio", [2, 28]), null);
+    assert.equal(validate(model, "video", [null, 10]), null);
+    assert.match(validate(model, "video", [3.9]), /4–30 seconds/);
+    assert.match(validate(model, "video", [16, 15]), /total 30 seconds/);
+    assert.match(validate(model, "audio", [1.9]), /2–30 seconds/);
+    assert.match(validate(model, "audio", [16, 15]), /total 30 seconds/);
+  }
+  for (const model of modelKeys.slice(2)) {
+    for (const type of ["video", "audio"]) {
+      assert.equal(validate(model, type, [2, 13]), null);
+      assert.match(validate(model, type, [1.9]), /2–15 seconds/);
+      assert.match(validate(model, type, [15.1]), /2–15 seconds/);
+      assert.match(validate(model, type, [8, 8]), /total 15 seconds/);
+    }
+  }
 });
 
 test("new resolution prices match the migration and use documented token dimensions", async () => {

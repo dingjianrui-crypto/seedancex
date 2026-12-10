@@ -3,6 +3,7 @@ const SEEDANCE_2_5_SERIES = {
   supportsAudioOnly: true,
   supportsVideoEdit: true,
   supportsOmniTaskType: true,
+  editVideoMinSeconds: 4,
   requiresAdaptiveImageRatio: true,
   aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9"],
 };
@@ -57,20 +58,16 @@ export function getSeedanceModelCapabilities(model) {
   return SEEDANCE_MODEL_CAPABILITIES[model] || null;
 }
 
-export function getSeedanceEditReferenceLimits(model) {
+// Volcengine documents separate combined limits for video and audio references.
+export function getSeedanceEditMediaDurationLimits(model, type) {
   const capabilities = getSeedanceModelCapabilities(model);
-  return capabilities?.supportsOmniTaskType
-    ? capabilities.referenceLimits
-    : { image: 0, video: 1, audio: 0 };
+  const max = capabilities.duration.max;
+  const min = type === "video" ? capabilities.editVideoMinSeconds ?? 2 : 2;
+  return { min, max, total: max };
 }
 
-export const SEEDANCE_EDIT_MEDIA_DURATION_LIMITS = {
-  video: { min: 4, max: 30, total: 30 },
-  audio: { min: 2, max: 30, total: 30 },
-};
-
-export function getSeedanceEditMediaDurationError(type, durations) {
-  const { min, max, total } = SEEDANCE_EDIT_MEDIA_DURATION_LIMITS[type];
+export function getSeedanceEditMediaDurationError(model, type, durations) {
+  const { min, max, total } = getSeedanceEditMediaDurationLimits(model, type);
   const knownDurations = durations.filter(Number.isFinite);
   const label = type === "video" ? "video" : "audio clip";
   if (knownDurations.some((seconds) => seconds < min || seconds > max)) {

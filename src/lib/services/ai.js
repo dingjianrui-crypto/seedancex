@@ -15,7 +15,6 @@ import {
 import { getSeedancePricingConfiguration } from "@/lib/server/credit-pricing";
 import {
   getSeedanceAspectRatioOptions,
-  getSeedanceEditReferenceLimits,
   getSeedanceModelCapabilities,
   getSeedanceRequestAspectRatio,
 } from "@/lib/seedance-models";
@@ -110,7 +109,6 @@ export const AIService = {
     const capabilities = getSeedanceModelCapabilities(modelKey);
     const normalizedPrompt = String(prompt || "").trim();
     const isVideoEditMode = generationMode === "edit-video";
-    const isLegacyVideoEdit = isVideoEditMode && !capabilities?.supportsOmniTaskType;
     const acceptsOmniReferences = isVideoEditMode || generationMode === "reference-to-video";
     const requestAspectRatio = getSeedanceRequestAspectRatio(
       modelKey,
@@ -170,16 +168,9 @@ export const AIService = {
       if (requestedVideos.length === 0) {
         throw new Error("Edit Video requires at least one video");
       }
-      if (isLegacyVideoEdit && (
-        requestedVideos.length !== 1 || requestedImages.length > 0 || requestedAudio.length > 0
-      )) {
-        throw new Error("Edit Video only accepts one video input for this model");
-      }
     }
     if (acceptsOmniReferences) {
-      const referenceLimits = isVideoEditMode
-        ? getSeedanceEditReferenceLimits(modelKey)
-        : capabilities.referenceLimits;
+      const { referenceLimits } = capabilities;
       if (
         requestedImages.length > referenceLimits.image ||
         requestedVideos.length > referenceLimits.video ||
