@@ -13,6 +13,7 @@ const modelKeys = ["seedance-2.5", "seedance-2.5-flash", "seedance-2.0", "seedan
 // Capture the serialized provider request without submitting a paid task.
 async function setup({ tier = "premium", env = {}, providerResponse } = {}) {
   const requests = [];
+  const requestBodies = [];
   const creations = [];
   const deductions = [];
   const logs = [];
@@ -27,6 +28,7 @@ async function setup({ tier = "premium", env = {}, providerResponse } = {}) {
     window: {},
     process: { env: { ARK_API_KEY: "test-key", SEEDANCE_ENDPOINT: "https://example.com/tasks", ...env } },
     fetch: async (_url, options) => {
+      requestBodies.push(options.body);
       requests.push(JSON.parse(options.body));
       if (providerResponse) return providerResponse();
       return { ok: true, status: 200, json: async () => ({ id: "task-test" }) };
@@ -71,7 +73,7 @@ async function setup({ tier = "premium", env = {}, providerResponse } = {}) {
     return dependencies[specifier];
   });
   await service.evaluate();
-  return { service: service.namespace.AIService, models: models.namespace, pricing: pricing.namespace, requests, creations, deductions, logs };
+  return { service: service.namespace.AIService, models: models.namespace, pricing: pricing.namespace, requests, requestBodies, creations, deductions, logs };
 }
 
 for (const model of modelKeys) {
@@ -165,6 +167,26 @@ test("opt-in Seedance logs describe the outbound request without exposing input 
   assert.equal(result.httpStatus, 200);
   assert.equal(result.providerTaskId, "task-test");
   assert.doesNotMatch(JSON.stringify(logs), /private|provider-query-token|test-key|user-test|Authorization|callback_url/);
+});
+
+test("opt-in full Seedance logs contain the exact body passed to fetch", async () => {
+  const { service, requestBodies, logs } = await setup({ env: {
+    SEEDANCE_LOG_REQUESTS: "true", SEEDANCE_LOG_REQUEST_CONTENT: "true",
+  } });
+  await service.generate("user-test", {
+    mode: "edit-video", model: "seedance-2.5", prompt: "Replace the face in @video1 with @image1",
+    camera_fixed: true,
+    images_list: [{ assetId: "provider-image" }],
+    video_files: [{ assetId: "provider-video" }, "https://example.com/private-clip.mp4?token=signed-secret"],
+  });
+  const [request] = logs;
+  assert.equal(request.requestBody, requestBodies[0]);
+  const payload = JSON.parse(request.requestBody);
+  assert.equal(payload.content[0].text, "Replace the face in @video1 with @image1\nKeep the camera fixed.");
+  assert.equal(payload.content[1].image_url.url, "asset://provider-image");
+  assert.equal(payload.content[2].video_url.url, "asset://provider-video");
+  assert.equal(payload.content[3].video_url.url, "https://example.com/private-clip.mp4?token=signed-secret");
+  assert.doesNotMatch(JSON.stringify(logs), /test-key|Authorization/);
 });
 
 test("Seedance logging records provider rejections and network errors without raw messages", async () => {

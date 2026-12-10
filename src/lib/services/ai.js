@@ -331,6 +331,7 @@ export const AIService = {
       callback_url: webhookUrl,
     };
 
+    const requestBody = JSON.stringify(payload);
     const logRequests = process.env.SEEDANCE_LOG_REQUESTS === "true";
     const correlationId = logRequests ? crypto.randomUUID() : null;
     const startedAt = Date.now();
@@ -353,6 +354,7 @@ export const AIService = {
         omni_reference_task_type: payload.omni_reference_task_type ?? null,
         hasCallback: Boolean(callback_url),
         content: summarizeSeedanceContent(content),
+        ...(process.env.SEEDANCE_LOG_REQUEST_CONTENT === "true" ? { requestBody } : {}),
       }));
     }
 
@@ -367,7 +369,7 @@ export const AIService = {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify(payload),
+        body: requestBody,
       });
 
       httpStatus = submitRes.status;
